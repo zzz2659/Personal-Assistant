@@ -1,0 +1,189 @@
+"""Loopback-only HTTP boundary. Static routes map to the same use cases as v1."""
+from aiohttp import web
+from markdown_it import MarkdownIt
+from assistant.contracts.ports import Failure, integer, string
+
+GRANTS = frozenset({"chat", "codex.read", "codex.copy", "documents.write", "career.compare"})
+MARKDOWN = (
+    MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table").disable("image")
+)
+ALIASES = {
+    "/send": "chat.send",
+    "/codex/list": "codex.list",
+    "/codex/preview": "codex.preview",
+    "/codex/share": "codex.share",
+    "/codex/export": "codex.export",
+}
+STATUS = {
+    **{
+        f"provider_{code}": 400
+        for code in ("url", "key", "name", "model", "duplicate", "changed", "config")
+    },
+    "provider_storage": 500,
+    "invalid": 400,
+    "unsupported": 400,
+    "forbidden": 403,
+    "missing": 404,
+    "busy": 409,
+    "conflict": 409,
+    "expired": 410,
+    "large": 413,
+    "empty": 422,
+    "contract": 500,
+}
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
+}
+
+
+def _number(request, key, default=None, maximum=2**63 - 1):
+    raw = request.query.get(key)
+    if raw is None and default is not None:
+        return default
+    if not raw or len(raw) > 19 or not raw.isascii() or not raw.isdigit():
+        raise Failure("invalid")
+    return integer(int(raw), 1, maximum)
+
+
+def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=None):
+    @web.middleware
+    async def guard(r, handler):
+        origin = r.headers.get("Origin")
+        if (
+            r.remote != "127.0.0.1"
+            or r.secure
+            or r.host != host
+            or (origin is not None and origin != "http://" + host)
+            or r.headers.get("Sec-Fetch-Site") == "cross-site"
+        ):
+            raise web.HTTPForbidden()
+        if r.method == "POST" and (not origin or r.content_type != "application/json"):
+            raise web.HTTPForbidden()
+        try:
+            response = await handler(r)
+        except Failure as exc:
+            response = web.json_response({"error": exc.code}, status=STATUS.get(exc.code, 502))
+        response.headers.update(HEADERS)
+        return response
+
+    async def asset(r):
+        return web.FileResponse(
+            assets
+            / {
+                "/": "index.html",
+                "/app.js": "app.js",
+                "/providers.js": "providers.js",
+                "/style.css": "style.css",
+            }[r.path]
+        )
+
+    async def health(r):
+        return web.json_response({"service": "personal-assistant-p0", "desktop": True})
+
+    async def state(r):
+        return web.json_response(
+            dict(
+                **chat.state(),
+                providers=providers.catalog() if providers else [],
+                desktop=True,
+                url="",
+                paired=False,
+                fingerprint="",
+            )
+        )
+
+    async def history(r):
+        thread = _number(r, "id")
+        if r.path == "/history":
+            return web.json_response(chat.store.messages(thread))
+        limit = _number(r, "limit", 50, 100)
+        before = _number(r, "before") if "before" in r.query else None
+        page = chat.store.page(thread, limit, before)
+        if r.query.get("format") == "markdown":
+            for item in page["messages"]:
+                if item["role"] == "assistant" and len(item["content"]) <= 60000:
+                    item["html"] = MARKDOWN.render(item["content"])
+        return web.json_response(page)
+
+    async def capabilities(r):
+        return web.json_response({"api": 1, "mode": "desktop", "actions": actions.describe(GRANTS)})
+
+    async def provider_list(r):
+        return web.json_response(
+            dict(presets=providers.presets, providers=providers.catalog(), locked=providers.locked)
+        )
+
+    async def change_provider(r):
+        try:
+            body = await r.json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        if not isinstance(body, dict):
+            raise Failure("invalid")
+        op = r.match_info["op"]
+        if op == "discover":
+            result = await providers.discover(body)
+        elif op == "save":
+            result = providers.save(body)
+        else:
+            result = providers.remove(body)
+        return web.json_response(result)
+
+    async def configure_deepseek(r):
+        try:
+            data = await r.json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        if not isinstance(data, dict) or set(data) - {"key"}:
+            raise Failure("invalid")
+        return web.json_response({"models": await deepseek.configure(data.get("key"))})
+
+    async def invoke(r):
+        try:
+            body = await r.json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        if not isinstance(body, dict):
+            raise Failure("invalid")
+        if r.path in ALIASES:
+            name = ALIASES[r.path]
+        else:
+            if set(body) != {"action", "input"}:
+                raise Failure("invalid")
+            name = string(body["action"], 80)
+            body = body["input"]
+        return web.json_response(await actions.invoke(name, body, GRANTS))
+
+    async def shutdown(app):
+        await chat.drain()
+
+    async def cleanup(app):
+        bridge.clear()
+        chat.model.close()
+        chat.store.close()
+
+    app = web.Application(middlewares=[guard], client_max_size=65536)
+    app.on_shutdown.append(shutdown)
+    app.on_cleanup.append(cleanup)
+    if providers is not None:
+        app.router.add_get("/v1/providers", provider_list)
+        app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
+    if deepseek is not None:
+        app.router.add_post("/v1/deepseek", configure_deepseek)
+    for path in ("/", "/app.js", "/providers.js", "/style.css"):
+        app.router.add_get(path, asset)
+    for path, handler in {
+        "/health": health,
+        "/state": state,
+        "/history": history,
+        "/v1/history": history,
+        "/v1/capabilities": capabilities,
+    }.items():
+        app.router.add_get(path, handler)
+    for path in (*ALIASES, "/v1/invoke"):
+        app.router.add_post(path, invoke)
+    return app
