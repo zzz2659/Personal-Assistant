@@ -34,4 +34,4 @@ Set-Location Personal-Assistant
 - %LOCALAPPDATA%\Personal-Assistant 下的 chats.sqlite3 保存聊天内容，exports 为导出的文档，backups 为本地备份。数据库及导出文件均为明文。不要上传此目录。新导入的 Codex 记录会尝试遮盖常见的 API 密钥格式，导入前仍需核对预览。
 - 本机回环接口供个人电脑使用。其他能够访问本机端口的进程也可能读取历史。共享设备上使用完毕建议停止服务。
 - 根目录 Git 管理自研代码，hermes-agent 保持独立。运行环境、安装包、私密数据不入库。不要随意移动 engine、runtime、cache/python。上游源码固定到 [b0e6904a](https://github.com/NousResearch/hermes-agent/commit/b0e6904a8d70ba3f4d2bb716ea09ab720d3ceade)。
-- [手机原型](docs/手机安装.md) 已暂停维护。当前服务仅支持电脑端。
+- 当前公开版本仅包含电脑端。移动端开发暂停。
