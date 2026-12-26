@@ -1,0 +1,76 @@
+"""Composition root. All concrete platform choices are made here."""
+import os
+from pathlib import Path
+from assistant.adapters.codex import reader
+from assistant.adapters.hermes.runtime import HermesModel
+from assistant.adapters.deepseek.provider import DeepSeek
+from assistant.adapters.models import ModelRouter
+from assistant.adapters.compatible.registry import Providers
+from assistant.adapters.storage.sqlite import SQLiteStore
+from assistant.adapters.documents.local import LocalDocuments
+from assistant.application.conversations import Conversations
+from assistant.application.transfer import Transfer
+from assistant.application.registry import Action, Registry
+from assistant.domains.career.matching import compare
+from assistant.api.desktop import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = "127.0.0.1:9144"
+
+
+def private_dir():
+    return Path(os.environ["LOCALAPPDATA"]) / "Personal-Assistant"
+
+
+def build(
+    folder: Path,
+    *,
+    model=None,
+    providers=None,
+    source=None,
+    store=None,
+    documents=None,
+    host=DESKTOP,
+    parallelism=2
+):
+    if not 1 <= parallelism <= 4:
+        raise ValueError("invalid parallelism")
+    folder.mkdir(parents=True, exist_ok=True)
+    docs = documents or LocalDocuments(
+        folder, {"common.chat": ROOT / "skills/common/chat/SKILL.md"}
+    )
+    deepseek = DeepSeek(folder) if model is None else None
+    if model is None:
+        providers = providers or Providers(folder)
+        model = ModelRouter(HermesModel(ROOT, folder, parallelism), deepseek, providers)
+    chat = Conversations(
+        store or SQLiteStore(folder),
+        model,
+        docs,
+        parallelism,
+    )
+    bridge = Transfer(chat, source or reader, docs)
+    actions = Registry()
+    actions.add(
+        Action(
+            "chat.send", "chat", chat.send, ("text", "id", "model", "client_request_id"), ("id",)
+        )
+    )
+    actions.add(
+        Action("codex.list", "codex.read", bridge.listing, ("cursor", "search"), ("rows", "next"))
+    )
+    actions.add(Action("codex.preview", "codex.read", bridge.preview, ("id",), ("ticket", "rows")))
+    actions.add(Action("codex.share", "codex.copy", bridge.share, ("ticket",), ("id",)))
+    actions.add(Action("codex.export", "documents.write", bridge.export, ("id",), ("path",)))
+    actions.add(
+        Action(
+            "career.compare",
+            "career.compare",
+            compare,
+            ("resume", "job"),
+            ("resume_version", "job_version", "items"),
+        )
+    )
+    return create_app(
+        ROOT / "web", host, chat, bridge, actions, deepseek=deepseek, providers=providers
+    )
