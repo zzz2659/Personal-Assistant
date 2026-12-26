@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人助手</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/providers.js"></script>
+</head>
+<body>
+<main hidden id="main">
+<button id="veil" aria-label="收起侧栏"></button>
+<aside id="side">
+  <div class="brand">
+    <button id="home" class="icon" aria-label="个人助手首页" title="新对话"><svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><g id="petal"><path d="M16 16C11 12 10 2.5 16 2.5S21 12 16 16Z"/></g><use href="#petal" transform="rotate(45 16 16)"/><use href="#petal" transform="rotate(90 16 16)"/><use href="#petal" transform="rotate(135 16 16)"/><use href="#petal" transform="rotate(180 16 16)"/><use href="#petal" transform="rotate(225 16 16)"/><use href="#petal" transform="rotate(270 16 16)"/><use href="#petal" transform="rotate(315 16 16)"/></svg></button>
+    <button class="icon" id="hide" title="收起侧栏" aria-label="收起侧栏"><i data-i="panel"></i></button>
+  </div>
+  <div class="primary">
+    <button id="new"><i data-i="write"></i>新对话</button>
+    <button id="find"><i data-i="search"></i>搜索对话<kbd>Ctrl K</kbd></button>
+    <div id="bridge" hidden><button id="import"><i data-i="codex"></i>从 Codex 导入</button></div>
+  </div>
+  <h2>最近对话</h2><nav id="threads" aria-label="最近对话"></nav>
+  <div class="profile"><button id="settings"><span class="avatar">我</span><span>个人助手<small id="status">正在连接</small></span><i data-i="gear"></i></button></div>
+</aside>
+<section id="conversation">
+  <header>
+    <button id="menu" class="icon" title="展开侧栏" aria-label="展开侧栏"><i data-i="panel"></i></button>
+    <div class="anchor">
+      <button id="chooser" aria-controls="picker" aria-expanded="false" title="切换模型"><span id="modelName">选择模型</span><i data-i="down"></i></button>
+      <div class="fly picker" id="picker" hidden><div id="options"></div><button id="addProvider"><i data-i="plus"></i>添加模型</button><button id="manage"><i data-i="gear"></i>模型设置</button></div>
+    </div>
+    <span id="title" class="sr">新对话</span>
+    <div class="right">
+      <button id="export" title="导出当前对话给 Codex" disabled><i data-i="share"></i>导出</button>
+      <div class="anchor">
+        <button id="more" class="icon" aria-controls="moreList" aria-expanded="false" aria-label="更多选项"><i data-i="dots"></i></button>
+        <div class="fly end" id="moreList" hidden>
+          <button id="copyThread"><i data-i="copy"></i>复制整段对话</button>
+          <button id="preferences"><i data-i="gear"></i>设置</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div id="scroll">
+    <button id="earlier" hidden>加载更早的消息</button>
+    <div id="messages" aria-live="polite"></div>
+  </div>
+  <footer>
+    <div id="empty"><h1>今天有什么可以帮你的？</h1></div>
+    <div id="hint" role="status"></div>
+    <form id="compose">
+      <div class="anchor">
+        <button type="button" class="icon" id="plus" aria-label="添加内容" aria-expanded="false" aria-controls="insert"><i data-i="plus"></i></button>
+        <div id="insert" class="fly up" hidden>
+          <button type="button" id="openText"><i data-i="file"></i>插入文本文件</button>
+          <button type="button" id="addCodex"><i data-i="codex"></i>从 Codex 导入对话</button>
+        </div>
+      </div>
+      <textarea required id="input" maxlength="8000" aria-label="消息" placeholder="有问题，尽管问" rows="1"></textarea>
+      <button id="send" aria-label="发送" title="发送" disabled><i data-i="arrow"></i></button>
+    </form>
+    <input type="file" hidden id="textFile" accept=".md,.txt,.csv,.json,.log">
+    <div class="samples">
+      <button><i data-i="talk"></i>练习自我介绍</button><button><i data-i="plan"></i>制定学习计划</button><button><i data-i="code"></i>解释代码</button>
+    </div>
+  </footer>
+  <small id="note">个人助手也可能会犯错。请核查重要信息。</small>
+</section>
+</main>
+<dialog id="searchDialog">
+  <div class="searchbar"><i data-i="search"></i><input type="search" id="filter" placeholder="搜索对话标题" aria-label="搜索对话标题"><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <div id="matches"></div>
+</dialog>
+<dialog id="prefs">
+  <button class="icon close" aria-label="关闭"><i data-i="x"></i></button>
+  <h1>设置</h1>
+  <label class="row">外观<select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+  <div class="row sectionTitle"><strong>模型与连接</strong><button id="addFromPrefs"><i data-i="plus"></i>添加模型</button></div>
+  <div id="providerList"></div>
+  <div class="row">GPT<span>使用本机 Codex 授权</span></div>
+  <div class="row">DeepSeek<span id="dsState"></span></div>
+  <form id="providerForm" autocomplete="off">
+    <input type="password" autocomplete="new-password" id="apiKey" aria-label="新 DeepSeek API 密钥" maxlength="203" placeholder="输入新的 DeepSeek API 密钥">
+    <p>验证通过后使用当前 Windows 账户加密保存。DeepSeek API 单独计费。</p>
+    <div class="row"><button type="button" id="refreshModels">刷新模型列表</button><button class="solid" id="saveKey">验证并保存</button></div>
+    <div id="providerResult" role="status"></div>
+  </form>
+  <p>记录保存在本机。发送时，所选服务商将收到当前问题和最多 24 条历史消息。</p>
+</dialog>
+<dialog id="customDialog" aria-labelledby="customTitle">
+  <button class="icon close" aria-label="关闭"><i data-i="x"></i></button>
+  <h1 id="customTitle">添加模型</h1>
+  <form id="customForm" autocomplete="off">
+    <fieldset id="customFields">
+      <div class="naming">
+      <label id="presetRow">服务商<select id="preset"></select></label>
+      <label id="nameRow">显示名称<input id="providerName" maxlength="40" placeholder="例如 我的模型服务" required></label>
+      </div>
+      <label>服务地址（Base URL）<input id="providerUrl" type="url" maxlength="512" placeholder="https://api.example.com/v1" required spellcheck="false"></label>
+      <label>API 密钥<input type="password" id="providerKey" maxlength="1024" autocomplete="new-password"></label>
+      <div class="row"><label for="modelIds">模型 ID</label><button id="discover" type="button"><i data-i="search"></i>获取模型</button></div>
+      <div id="discoverBox" hidden>
+        <input type="search" id="modelFilter" placeholder="搜索模型" aria-label="搜索模型">
+        <div id="foundModels"></div>
+      </div>
+      <textarea id="modelIds" rows="2" spellcheck="false" placeholder="从列表勾选，或手动输入。多个 ID 用逗号或换行分隔"></textarea>
+    </fieldset>
+    <div id="customStatus" role="status"></div>
+    <p>仅支持 OpenAI 兼容的文本对话模型。请核对地址，密钥由 Windows 加密保存。保存时不发起对话，也不验证模型是否可用。</p>
+    <div class="right"><button type="button" id="removeProvider">移除服务商</button><button type="button" id="customCancel">取消</button><button class="solid" id="saveProvider">保存并使用</button></div>
+  </form>
+</dialog>
+<dialog id="confirm">
+  <h1 id="confirmTitle"></h1><p id="confirmText"></p>
+  <form method="dialog" class="right"><button value="cancel">取消</button><button class="solid" value="ok">继续发送</button></form>
+</dialog>
+<dialog id="transfer">
+<button id="dismiss" class="icon" aria-label="关闭"><i data-i="x"></i></button><h1 id="transferTitle"></h1>
+<p id="transferNote"></p>
+<form id="searchForm"><input type="search" placeholder="搜索本机对话标题" aria-label="搜索 Codex" id="query" maxlength="100"><button>搜索</button></form>
+<div id="results"></div><div id="transferError" role="alert"></div>
+<div id="actions"><button id="back">返回列表</button><button id="go" class="solid"></button></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<div id="loading">正在连接个人助手…</div>
+</body></html>
