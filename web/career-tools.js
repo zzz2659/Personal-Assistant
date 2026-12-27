@@ -4,6 +4,7 @@
     body = $('toolBody'),
     status = $('toolStatus');
   const titles = {
+    apply: '实习投递',
     accounts: '账号与登录',
     boss: 'BOSS 求职助手',
     internships: '官网实习岗位',
@@ -837,7 +838,22 @@
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     await operate(async () => {
-      if (kind === 'boss') boss(await list('board'));
+      if (kind === 'apply')
+        await applicationPanel({
+          body,
+          dialog,
+          notice,
+          action,
+          link,
+          input,
+          field,
+          select,
+          pair,
+          buttons,
+          heading,
+          list,
+        });
+      else if (kind === 'boss') boss(await list('board'));
       else if (kind === 'accounts') (companies ? findCompanies : accounts)(await list('accounts'));
       else {
         portals = (await list('accounts')).portals;

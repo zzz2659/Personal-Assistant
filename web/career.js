@@ -26,6 +26,14 @@ for (const e of document.querySelectorAll('[data-icon]')) {
 }
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
+  joburl: '目前支持商汤、字节和联影的官方岗位详情链接，请去掉跟踪参数。',
+  jobpage: '详情无法核实、已过期或有条件不符，请刷新岗位并核对官网。',
+  applyedge: '请先关闭该账号已打开的独立 Edge 窗口，再重新打开投递窗口。',
+  form: '尚未识别到属于该岗位的可填写表单。请完成登录、进入对应申请表，核对岗位名称和编号。无法识别的表单请在官网手动处理。',
+  changedform: '页面发生变化，已停止。请检查官网已填写的部分，重新预览。',
+  sent: '此岗位已尝试提交，请在官网核实投递记录，避免重复申请。',
+  incomplete: '请先核对姓名、手机、邮箱和毕业年月。',
+  applyerror: '操作中断，请检查官网和表单。若已确认提交，请先核实投递结果。',
   edge: '无法启动独立窗口。请检查 Edge 安装、目录权限和 UserDataDir 策略。',
   linked: '账号已绑定入口，不能更换站点。请先在原窗口退出并移除关联账号。',
   portal: '请填写公开的 HTTPS 招聘入口，不含查询参数、账号信息或登录令牌。预设平台请使用原始官网地址。',
@@ -94,10 +102,10 @@ async function run(fn) {
   }
 }
 async function api(action, input = {}) {
-  const file = action === 'import';
+  const file = ['import', 'resume'].includes(action);
   let r;
   try {
-    r = await fetch(file ? '/v1/career/import' : '/v1/invoke', {
+    r = await fetch(file ? '/v1/career/' + action : '/v1/invoke', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(file ? input : { action: 'career.' + action, input }),

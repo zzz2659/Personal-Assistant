@@ -22,7 +22,7 @@ def redact(text):
     return text
 
 
-def extract(body):
+def extract(body, *, private=False):
     if (
         set(body) != {"format", "data"}
         or body["format"] not in ("txt", "md", "pdf", "docx")
@@ -59,7 +59,7 @@ def extract(body):
             raise Failure("large")
         if not text.strip() or "\0" in text:
             raise Failure("document")
-        return {"text": redact(text.strip())}
+        return {"text": text.strip() if private else redact(text.strip())}
     except Failure:
         raise
     except Exception:

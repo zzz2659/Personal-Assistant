@@ -8,6 +8,7 @@ from assistant.adapters.career_search import PublicSearch
 from assistant.application.career_skills import CareerSkills, SKILLS
 from assistant.adapters.storage.career import CareerStore
 from assistant.application.career import Career
+from assistant.application.apply import Applications
 from assistant.adapters.github import GitHubSync
 from assistant.adapters.hermes.runtime import HermesModel
 from assistant.adapters.deepseek.provider import DeepSeek
@@ -118,6 +119,16 @@ def build(
         actions.add(
             Action("career." + name, "career.local", getattr(career, name), inputs, outputs)
         )
+    applications = Applications(folder)
+    actions.add(
+        Action(
+            "career.apply",
+            "career.apply",
+            applications.invoke,
+            ("op", "url", "term", "fields", "revision", "ticket", "confirmed", "account"),
+            ("result",),
+        )
+    )
     tools = CareerSkills(chat, redact)
     ai = ("skill", "text", "model")
     entry = ("op", "id", "revision", "confirmed")
@@ -149,5 +160,12 @@ def build(
     ):
         actions.add(Action("career." + name, permission, handler, inputs, outputs))
     return create_app(
-        ROOT / "web", host, chat, bridge, actions, deepseek=deepseek, providers=providers
+        ROOT / "web",
+        host,
+        chat,
+        bridge,
+        actions,
+        applications=applications,
+        deepseek=deepseek,
+        providers=providers,
     )

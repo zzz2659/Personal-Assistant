@@ -12,6 +12,18 @@ def server(folder):
     from assistant.bootstrap import build
     from assistant.adapters.storage import career_tools
     from assistant.adapters import career_search
+    from assistant.application import apply as workflow
+    from assistant.domains.career.applications import detail
+
+    async def openings(*args):
+        return [
+            detail(
+                "https://jobs.bytedance.com/campus/position/" + "1" * 19 + "/detail",
+                "登录\n后端实习生\n北京 · 实习\n职位描述\n在校生\n投递",
+            )
+        ], []
+
+    workflow.discover = openings
 
     async def empty(*args):
         return []
@@ -69,6 +81,11 @@ def check(folder, url):
         page.goto(url + "/career")
         page.locator("#jobs option").first.wait_for(state="attached")
         snap("setup")
+        click("实习投递")
+        click("查找实习岗位")
+        page.get_by_text("后端实习生", exact=True).wait_for()
+        snap("apply")
+        click("关闭工具")
         click("账号与登录")
         page.get_by_role("button", name="独立登录 ↗").first.wait_for()
         click("＋ 添加官网")

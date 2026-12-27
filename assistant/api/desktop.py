@@ -16,6 +16,7 @@ GRANTS = frozenset(
         "career.local",
         "career.accounts",
         "career.search",
+        "career.apply",
     }
 )
 MARKDOWN = (
@@ -36,6 +37,14 @@ STATUS = {
     "provider_storage": 500,
     **{k: 400 for k in ("portal", "identifier", "duplicate", "query")},
     "edge": 503,
+    "joburl": 400,
+    "jobpage": 409,
+    "applyedge": 409,
+    "form": 409,
+    "changedform": 409,
+    "sent": 409,
+    "incomplete": 400,
+    "applyerror": 502,
     "linked": 409,
     "document": 422,
     "invalid": 400,
@@ -67,7 +76,9 @@ def _number(request, key, default=None, maximum=2**63 - 1):
     return integer(int(raw), 1, maximum)
 
 
-def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=None):
+def create_app(
+    assets, host, chat, bridge, actions, *, applications=None, deepseek=None, providers=None
+):
     @web.middleware
     async def guard(r, handler):
         origin = r.headers.get("Origin")
@@ -96,6 +107,7 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
                 "/app.js": "app.js",
                 "/providers.js": "providers.js",
                 "/career": "career.html",
+                "/career-apply.js": "career-apply.js",
                 "/career-tools.js": "career-tools.js",
                 "/career.js": "career.js",
                 "/career.css": "career.css",
@@ -178,6 +190,17 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
             raise Failure("invalid")
         return web.json_response(await asyncio.to_thread(extract, body))
 
+    async def application_resume(r):
+        if "career.apply" not in GRANTS or not applications:
+            raise Failure("forbidden")
+        if r.content_length is None or r.content_length > 7 * 1024 * 1024:
+            raise Failure("large")
+        try:
+            body = await r.clone(client_max_size=7 * 1024 * 1024).json()
+        except (ValueError, TypeError):
+            raise Failure("invalid")
+        return web.json_response(await applications.upload(body))
+
     async def invoke(r):
         try:
             body = await r.json()
@@ -198,6 +221,8 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
         await chat.drain()
 
     async def cleanup(app):
+        if applications:
+            await applications.close()
         bridge.clear()
         chat.model.close()
         chat.store.close()
@@ -210,9 +235,11 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
         app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
     if deepseek is not None:
         app.router.add_post("/v1/deepseek", configure_deepseek)
+    app.router.add_post("/v1/career/resume", application_resume)
     app.router.add_post("/v1/career/import", import_material)
     for path in (
         "/career",
+        "/career-apply.js",
         "/career-tools.js",
         "/career.js",
         "/career.css",

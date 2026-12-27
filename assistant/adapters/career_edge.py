@@ -26,17 +26,25 @@ def check_policy():
         raise Failure("edge")
 
 
-def open_window(folder, uid, url):
+def profile_dir(folder, uid):
     if not re.fullmatch("[0-9a-f]{32}", uid):
         raise Failure("invalid")
     try:
         check_policy()
-        exe = edge_path()
         root = folder.resolve() / "career-edge"
         profile = root / uid
         if root.resolve() != root or profile.resolve() != profile:
             raise Failure("edge")
         profile.mkdir(parents=True, exist_ok=True)
+        return profile
+    except (OSError, RuntimeError):
+        raise Failure("edge") from None
+
+
+def open_window(folder, uid, url):
+    profile = profile_dir(folder, uid)
+    exe = edge_path()
+    try:
         subprocess.Popen(
             [
                 str(exe),
