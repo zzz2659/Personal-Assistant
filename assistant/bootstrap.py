@@ -90,7 +90,7 @@ def build(
     actions.add(Action("codex.share", "codex.copy", bridge.share, ("ticket",), ("id",)))
     actions.add(Action("codex.export", "documents.write", bridge.export, ("id",), ("path",)))
     policy = ToolPolicy(Records(folder, "disabled-tools"))
-    applications, career, workflow = install_career(
+    applications, career, workflow, boss = install_career(
         actions,
         folder,
         ROOT,
@@ -136,6 +136,7 @@ def build(
         actions,
         applications=applications,
         scheduler=scheduler,
+        boss=boss,
         voice=Voice(ROOT, career),
         streaming=StreamingSpeech(ROOT, career),
         deepseek=deepseek,

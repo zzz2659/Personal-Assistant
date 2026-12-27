@@ -18,6 +18,7 @@ GRANTS = frozenset(
         "career.accounts",
         "career.search",
         "career.apply",
+        "career.boss",
     }
 )
 MARKDOWN = (
@@ -41,6 +42,9 @@ STATUS = {
     "joburl": 400,
     "jobpage": 409,
     "applyedge": 409,
+    "boss_login": 409,
+    "boss_target": 409,
+    "boss_page": 409,
     "form": 409,
     "changedform": 409,
     "sent": 409,
@@ -86,6 +90,7 @@ def create_app(
     *,
     applications=None,
     scheduler=None,
+    boss=None,
     voice=None,
     streaming=None,
     deepseek=None,
@@ -130,6 +135,8 @@ def create_app(
                 "/voice.css": "voice.css",
                 "/career-apply.js": "career-apply.js",
                 "/career-tools.js": "career-tools.js",
+                "/career-boss.js": "career-boss.js",
+                "/career-boss.css": "career-boss.css",
                 "/career.js": "career.js",
                 "/career.css": "career.css",
                 "/github.js": "github.js",
@@ -294,6 +301,9 @@ def create_app(
         chat.store.close()
 
     app = web.Application(middlewares=[guard], client_max_size=65536)
+    if boss:
+        app.on_startup.append(boss.start)
+        app.on_shutdown.append(boss.stop)
     if scheduler:
         app.on_startup.append(scheduler.start)
         app.on_shutdown.append(scheduler.stop)
@@ -320,6 +330,8 @@ def create_app(
         "/voice.css",
         "/career-apply.js",
         "/career-tools.js",
+        "/career-boss.js",
+        "/career-boss.css",
         "/career.js",
         "/career.css",
         "/",

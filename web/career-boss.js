@@ -1,0 +1,246 @@
+'use strict';
+
+async function bossPanel({ body, action, buttons, notice, field, input, pair, list, ai,
+                           heading, useJob, manualBoss, login }) {
+  const load = (op = 'list', extra = {}) => list('boss', { op, ...extra });
+  let data = await load(), tab = '今日推荐';
+  const selected = new Set(), edits = new Map();
+  const mutation = (op, args) => load(op, { revision: data.revision, confirmed: true, ...args });
+  const reload = async () => { data = await load(); draw(); };
+  const label = r => r.company + ' · ' + r.title + ' · ' + (r.recruiter || '招聘者待核实');
+  const check = (name, checked) => {
+    const n = el('input');
+    n.type = 'checkbox';
+    n.checked = checked;
+    n.setAttribute('aria-label', name);
+    return n;
+  };
+  function settings() {
+    const p = data.settings;
+    function filled(name, key, n, area = false) {
+      const i = input(name, '', n, area);
+      i.value = p[key];
+      return i;
+    }
+    const terms = filled('岗位方向', 'terms', 100), city = filled('意向城市', 'city', 60),
+      limit = filled('每日上限', 'limit', 2), at = filled('每日时间', 'at', 5),
+      year = filled('毕业年份', 'year', 4), facts = filled('简历要点', 'facts', 12000, true);
+    city.placeholder = '留空表示全国，多个城市用顿号隔开';
+    facts.placeholder = '只填写真实的项目和技能，用于本机匹配及生成打招呼草稿';
+    limit.type = 'number'; limit.min = '1'; limit.max = '50'; year.type = 'number'; at.type = 'time';
+    const enabled = check('每日自动筛选', p.enabled);
+    const version = el('select');
+    version.setAttribute('aria-label', '使用已存简历');
+    version.add(new Option('手动填写，或选择本机简历', ''));
+    for (const m of lib.materials.filter(x => x.kind === 'resume'))
+      version.add(new Option(m.name, m.id));
+    version.onchange = () => {
+      const m = lib.materials.find(x => x.id === Number(version.value));
+      if (m) facts.value = m.text;
+    };
+    body.replaceChildren(
+      heading('筛选设置', '每天只筛选实习岗位。简历仅在本机匹配，搜索时只向 BOSS 提交岗位方向。'),
+      pair(field('岗位方向 · 最多 5 个，用顿号分开', terms), field('意向城市', city)),
+      pair(field('毕业年份', year), field('每日上限 · 最多 50 个', limit)),
+      pair(field('本机时间', at), buttons(enabled, el('span', '每日自动筛选'))),
+      field('使用已存简历', version), field('简历要点', facts),
+      el('p', '首次登录后点「立即筛选」核实账号。服务运行期间按时执行，当天错过会补跑一次。手动重筛也计入当天上限。'),
+      buttons(action('取消', draw), action('保存筛选设置', async () => {
+        if (!terms.value.trim() || !limit.checkValidity() || !at.value || !year.value)
+          throw Error('请检查岗位方向、上限、毕业年份和执行时间。');
+        data = await mutation('settings', {settings: {
+          terms: terms.value, city: city.value, facts: facts.value, year: +year.value,
+          limit: +limit.value, enabled: enabled.checked, at: at.value,
+        }});
+        draw();
+        notice('设置已保存。新条件用于下一次筛选。', true);
+      }, 'solid')),
+    );
+  }
+
+  async function send(kind, items) {
+    if (!items.length || items.some(i => !i.text.trim())) throw Error('请选择岗位并核对消息内容。');
+    const p = await load('preview', {revision: data.revision, kind, items});
+    const title = {hello: '依次打招呼', reply: '发送回复', resume: '发送简历'}[kind];
+    const review = box('boss-review');
+    for (const r of p.items) review.append(box('', el('b', label(r)), el('p', r.text)));
+    const hint = kind === 'hello'
+      ? '官网可能先发送默认招呼，遇到已有消息将暂停核对。仅联系以下招聘者，不附简历。'
+      : '此次授权只对下方接收人和内容有效。';
+    if (!await confirmView(title + ' · ' + items.length, 'BOSS 账号 ' + p.user + '。' + hint,
+                           review, '确认' + title)) return;
+    const stop = el('button', '停止后续发送');
+    stop.onclick = async () => {
+      await load('stop');
+      stop.textContent = '已请求停止，当前操作可能已发出';
+    };
+    body.replaceChildren(heading('正在' + title, '请勿操作独立 Edge 窗口。发送结果不明确时将暂停。'), stop);
+    try {
+      data = await mutation('send', {ticket:p.ticket});
+      if (kind === 'hello') tab = '已沟通';
+      notice('本次操作已结束，请核对记录。', true);
+    } finally {
+      await reload();
+    }
+  }
+
+  function follow(r, node) {
+    if (r.status === 'unknown') {
+      node.append(el('b', '发送结果待核实'), el('p', r.message));
+      for (const success of [true, false]) {
+        const title = success ? '官网已发送' : '官网未发送';
+        node.append(action(title, async () => {
+          if (await confirmView(title + '？', '请先在官网核实，修改记录不会重新发送。', el('p', label(r)), '确认记录')) {
+            data = await mutation('resolve', {id:r.id, success});
+            draw();
+          }
+        }));
+      }
+      return;
+    }
+    if (r.status === 'reply') {
+      const reply = input('回复 ' + r.recruiter, '核对或编辑回复', 450, true);
+      const helper = ai('boss', () => [
+        '请根据以下岗位与对方消息，只生成一条简洁的中文回复草稿，缺少事实不要承诺。',
+        r.title, r.incoming, data.settings.facts.slice(0, 3000),
+      ].join('\n'), 'AI 起草回复');
+      helper.querySelector('.tool-result').append(action('带入回复', () => {
+        const text = helper.querySelector('textarea').value;
+        if (text.length > 450) throw Error('请精简到 450 字以内。');
+        reply.value = text;
+      }));
+      node.append(el('p', r.incoming, 'boss-message'), helper, reply,
+        action('核对回复', () => send('reply', [{id:r.id, text:reply.value}]), 'primary'));
+    }
+    if (r.resume) node.append(el('small', '已发送简历'));
+    else {
+      const more = el('details'), name = input('简历文件名', '输入官网当前选中的完整文件名', 150);
+      more.append(el('summary', '发送简历'), name,
+        action('核对简历', () => send('resume', [{id:r.id, text:name.value}])));
+      node.append(more);
+    }
+  }
+
+  async function run(op) {
+    notice(op === 'scan' ? '正在筛选 BOSS 岗位…' : '正在核对已沟通岗位的回复…', true);
+    try {
+      data = await mutation(op);
+      tab = op === 'scan' ? '今日推荐' : '收到回复';
+      notice();
+    } finally {
+      await reload();
+    }
+  }
+
+  function draw() {
+    const p = data.settings;
+    const fresh = data.rows.filter(r => r.status === 'new').sort((a,b) => b.score - a.score);
+    const sent = data.rows.filter(r => ['sent','reply'].includes(r.status));
+    const replies = sent.filter(r => r.status === 'reply');
+    const pending = data.rows.filter(r => r.status === 'unknown');
+    for (const id of selected) if (!fresh.some(r => r.id === id)) selected.delete(id);
+    const toolbar = buttons(action(data.bound ? '打开 BOSS ↗' : '首次登录 ↗', async () => {
+      await login(); await reload();
+    }));
+    if (data.bound) toolbar.append(action('筛选设置', settings), action('立即筛选', () => run('scan'), 'solid'));
+    const account = data.user ? data.user + ' · 上次核验 ' + data.last
+      : data.bound ? data.alias + ' · 待核验登录' : '尚未绑定 BOSS 直聘';
+    body.replaceChildren(box('row', box('boss-meta', el('b', account), el('small',
+      (p.enabled ? '每天 ' + p.at : '已暂停') + ' · 最多 ' + p.limit + ' 个实习岗位 · ' + (p.city || '全国'))), toolbar));
+    if (data.busy) body.append(buttons(el('span', '任务执行中'), action('刷新进度', reload)));
+    if (data.issue) body.append(el('p', errors[data.issue] || '上次筛选中断，请重新核对。', 'boss-warning'));
+    if (pending.length) body.append(action(pending.length + ' 条发送结果待核实，前往查看', () => {
+      tab = '待确认'; draw();
+    }, 'boss-warning'));
+    const tabs = buttons();
+    tabs.classList.add('boss-tabs');
+    for (const name of ['今日推荐','待确认','已沟通','收到回复','手动分析与看板']) {
+      const btn = action(name, async () => {
+        tab = name; draw();
+        if (name === '手动分析与看板') manualBoss(await list('board'));
+      });
+      btn.setAttribute('aria-pressed', String(tab === name));
+      tabs.append(btn);
+    }
+    body.append(tabs);
+    if (tab === '手动分析与看板') return;
+    const metrics = box('boss-counts');
+    for (const [title, n] of [['本次发现',data.seen], ['今日待选',fresh.length], ['已沟通',sent.length], ['收到回复',replies.length]])
+      metrics.append(box('', el('small', title), el('b', String(n))));
+    body.append(metrics);
+    const rows = tab === '今日推荐' ? fresh : tab === '待确认'
+      ? [...pending,...fresh.filter(r => selected.has(r.id))] : tab === '已沟通' ? sent : replies;
+    if (sent.length && ['已沟通','收到回复'].includes(tab))
+      body.append(buttons(action('检查回复', () => run('refresh')), el('small', '仅核对已沟通岗位，打开会话可能标为已读。')));
+    if (!rows.length) {
+      const tip = !data.bound ? '先在独立 Edge 窗口登录你的 BOSS 账号。'
+        : !data.user ? '完成登录后关闭独立 Edge 窗口，点「立即筛选」核实账号并启动每日推荐。'
+        : tab === '待确认' ? '在今日推荐中勾选要联系的岗位。'
+        : tab === '今日推荐' ? '今天没有新的匹配岗位，可检查筛选条件。' : '暂时没有记录。';
+      body.append(box('boss-empty', el('b', tip), el('small', p.terms)));
+      return;
+    }
+    const eligible = rows.filter(r => r.status === 'new' && r.recruiter);
+    const all = check('全选', false);
+    const count = el('b');
+    const checks = new Map();
+    const review = action('确认并依次打招呼', () => send('hello',
+      fresh.filter(r => selected.has(r.id)).map(r => ({id:r.id,text:edits.get(r.id) ?? r.draft}))), 'solid');
+    const update = () => {
+      count.textContent = '已选 ' + selected.size + ' 个岗位';
+      review.disabled = !selected.size;
+      all.checked = !!eligible.length && eligible.every(r => selected.has(r.id));
+      all.indeterminate = !!selected.size && !all.checked;
+    };
+    if (eligible.length) {
+      all.onchange = () => {
+        for (const [id, n] of checks) {
+          n.checked = all.checked;
+          if (n.checked) selected.add(id); else selected.delete(id);
+        }
+        update();
+      };
+      body.append(box('row', buttons(all, el('span', '全选')), el('small', '按匹配分排序 · 仅依据可见信息')));
+    }
+    const cards = box('boss-list');
+    for (const r of rows) {
+      const head = box('boss-title');
+      if (r.status === 'new' && r.recruiter) {
+        const n = check('选择 ' + label(r), selected.has(r.id));
+        n.onchange = () => {
+          if (n.checked) selected.add(r.id); else selected.delete(r.id);
+          if (tab === '待确认') draw(); else update();
+        };
+        checks.set(r.id, n);
+        head.append(n);
+      }
+      head.append(el('b', r.company + ' · ' + r.title));
+      const row = box('boss-row', box('row', head, el('b', r.score + ' 分', 'boss-score')),
+        el('small', [r.city, r.salary, r.recruiter || '招聘者待核实'].filter(Boolean).join(' · ')),
+        el('p', r.reason));
+      const more = el('details');
+      more.append(el('summary', '查看详情'), el('p', r.detail), action('带入模拟面试', () => useJob(r.title, r.detail)));
+      const tools = buttons(more);
+      row.append(tools);
+      if (r.status === 'new') {
+        tools.append(action(r.recruiter ? '核对官网要求' : '核实招聘者', async () => {
+          data = await mutation('inspect', {id:r.id});
+          draw();
+          const updated = data.rows.find(x => x.id === r.id);
+          await confirmView(updated.title, label(updated), el('pre', updated.detail), '已阅读');
+        }));
+        const draft = input('招呼语 ' + r.title, '填写打招呼内容', 350, true);
+        draft.value = edits.get(r.id) ?? r.draft;
+        draft.oninput = () => edits.set(r.id, draft.value);
+        draft.hidden = tab !== '待确认';
+        tools.append(action('编辑招呼语', () => { draft.hidden = !draft.hidden; if (!draft.hidden) draft.focus(); }),
+          action('忽略', async () => { data = await mutation('ignore', {id:r.id}); draw(); }));
+        row.append(draft);
+      } else follow(r, row);
+      cards.append(row);
+    }
+    body.append(cards);
+    if (eligible.length) { update(); body.append(box('row boss-bottom', count, review)); }
+  }
+  draw();
+}

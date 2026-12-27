@@ -38,7 +38,11 @@ Edge 电脑网页   web/
 | [科研工具](../assistant/modules/research/tools.py) | 仅对本次材料提取研究线索。求职与科研的内部工具分别授权 |
 | [端口](../assistant/contracts/ports.py) · [模型路由](../assistant/adapters/models.py) | GPT 经 Hermes 和本机 Codex 授权，其他模型按服务商选择。错误向调用方返回，不静默切换 |
 
-## 三条关键路径
+## 关键路径
+
+**BOSS-01** 在 [career.boss](../assistant/modules/career/boss.py) 单独注册桌面权限。服务启动时挂载只读筛选时钟，与通用任务和模型工具隔离。[Edge 适配器](../assistant/adapters/boss.py) 使用该账号的独立资料和可见页面，[匹配逻辑](../assistant/domains/career/boss.py) 在本机筛选排序。首次成功核验后每 30 秒检查是否到时，每天最多调度一次。
+
+筛选、发送和检查回复共用互斥锁。加密存储按账号编号区分，保留当天配额、岗位、联系记录与最近收到的消息。确认票据有效五分钟，只能使用一次，绑定账号、版本、岗位和原文。逐条发送前先持久化待核实状态，遇中断或结果不明时禁止自动重发。定时器和模型均无权确认消息。
 
 聊天首页和求职页共用 [shell.css](../web/shell.css) 的侧栏与主题样式。求职工具由 [career-tools.js](../web/career-tools.js) 在主内容区切换，练习区域在当前页面内保留。对外操作的确认弹窗独立于导航。
 

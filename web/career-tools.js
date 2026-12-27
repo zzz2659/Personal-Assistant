@@ -188,120 +188,6 @@
     window.scrollTo(0, 0);
   }
 
-  function findCompanies(data) {
-    const direction = select('实习方向', ['全部方向', ...data.directions]);
-    const names = input('公司名单', '例如 美团、商汤、小米。只填写公司名，换行或顿号分隔。', 2000, true);
-    const results = box('company-results');
-    const collect = async (companies, hits = null) => {
-      if (!companies.length && !hits) throw Error('请先输入公司名称或从看板带入。');
-      if (companies.length > 100) throw Error('每次最多整理 100 家公司。');
-      if (companies.length) data = await list('accounts', { op: 'collect', companies, confirmed: true });
-      const { added = [], existing = [], pending = [] } = companies.length ? data.report : {};
-      results.replaceChildren(
-        heading(
-          '新增 ' +
-            added.length +
-            ' 家 · 已有 ' +
-            existing.length +
-            ' 家 · 待核对 ' +
-            pending.length +
-            ' 家',
-          '仅加入已核实的招聘入口。岗位是否开放、毕业届别和出勤要求仍需到官网确认。',
-        ),
-      );
-      if (added.length) results.append(el('p', '新增 · ' + added.join('、')));
-      if (existing.length) results.append(el('p', '已有 · ' + existing.join('、')));
-      for (const name of pending)
-        results.append(
-          box(
-            'portal-row',
-            el('b', name),
-            action('查找并核对官网', () => siteForm(data, null, name)),
-          ),
-        );
-      results.append(buttons(action('查看招聘官网', () => accounts(data), 'primary')));
-      if (hits) {
-        results.append(
-          el(
-            'p',
-            '本次实时检索匹配 ' +
-              hits.rows.length +
-              ' 条' +
-              (hits.partial ? '，部分来源不可用' : '') +
-              '。同时使用已整理的 BOSS 线索，未识别的公司可填入上方名单。',
-          ),
-        );
-        for (const hit of hits.rows) results.append(link(hit.title + ' ↗', hit.url));
-      }
-      notice();
-      results.scrollIntoView({ block: 'nearest' });
-    };
-    body.replaceChildren(
-      heading(
-        '从 BOSS 找公司',
-        '全国 · 不限城市。按方向检索公开搜索索引，并合并已核对的公司目录。不会访问你的登录页、投递或发消息。',
-      ),
-      pair(
-        field('实习方向', direction),
-        buttons(
-          action(
-            '检索并添加官网',
-            async () => {
-              const term = direction.value;
-              notice('正在检索公开索引并整理公司…', true);
-              let hits;
-              try {
-                hits = await api('search', { kind: 'bossIndex', term, consent: true });
-              } catch (e) {
-                hits = { rows: [], partial: true };
-              }
-              const known = Object.keys(data.leads).filter(
-                (n) => term === '全部方向' || data.leads[n].split(' ').includes(term),
-              );
-              await collect([...new Set([...known, ...hits.rows.flatMap((r) => r.companies)])], hits);
-            },
-            'solid',
-          ),
-        ),
-      ),
-      el('small', '仅发送所选方向、实习生和 BOSS 域名给搜索服务。检索结果会与已保存的官网去重。'),
-      buttons(
-        action('复制 Codex 检索指令', () =>
-          copy(
-            '$career-accounts 请通过 BOSS 公开索引查找全国' +
-              (direction.value === '全部方向' ? data.directions.join('、') : direction.value) +
-              '方向的实习线索。逐家从企业官网核实招聘入口，新增到本机求职助手并去重。请列出来源和待核对条件，不登录、不联系、不投递。',
-          ),
-        ),
-        el('small', '搜索结果少时，可粘贴到 Codex 继续核对。'),
-      ),
-      field('也可以单独按公司添加 · 仅在本机匹配', names),
-      buttons(
-        action('返回列表', () => accounts(data)),
-        action('从投递看板带入', async () => {
-          const board = await list('board');
-          const entries = [
-            ...new Set(board.rows.filter((r) => r.stage !== '已结束').map((r) => r.company)),
-          ];
-          if (!entries.length) throw Error('看板中还没有进行中的公司。');
-          names.value = [names.value.trim(), ...entries].filter(Boolean).join('\n');
-        }),
-        action(
-          '按名单添加官网',
-          () =>
-            collect(
-              names.value
-                .split(/[\n,，、;；]+/)
-                .map((n) => n.trim())
-                .filter(Boolean),
-            ),
-          'primary',
-        ),
-      ),
-      results,
-    );
-    window.scrollTo(0, 0);
-  }
   async function launch(site, url, account, refresh = true) {
     const next = await list('accounts', {
       op: 'launch',
@@ -331,7 +217,6 @@
       el('p', '每个官网使用一个独立的 Edge 登录环境。已配置表示本机已建立记录，登录状态请在官网确认。'),
       box('site-toolbar', buttons(
         action('＋ 添加官网', () => siteForm(data), 'solid'),
-        action('从 BOSS 找公司', () => findCompanies(data)),
       ), search),
       count, catalog, empty,
     );
@@ -346,8 +231,6 @@
       const conflict = assigned.length > 1;
       const host = new URL(url).hostname;
       const info = box('site-name', el('b', name), el('small', host));
-      if (saved?.source)
-        info.append(el('small', saved.directions + ' · ' + saved.checked), link('BOSS 公开线索 ↗', saved.source));
       const state = el('span', conflict ? '需核对' : record ? '已配置' : '未配置', 'site-state');
       if (record) state.classList.add('configured');
       const menu = buttons();
@@ -509,33 +392,13 @@
     }
     return group;
   }
-  function boss(data) {
+  function manualBoss(data) {
     const job = input('BOSS 岗位', '粘贴你选择的职位和要求', 4000, true),
       facts = input('个人事实', '只填写已确认的技能、经历与出勤条件', 3000, true);
     const msg = input('对方消息', '需要回复时，粘贴去掉联系方式的必要片段', 1800, true);
     const screen = box('');
     const mode = select('沟通类型', ['打招呼', '回复对方']);
     body.append(
-      box(
-        'panel row',
-        box('', el('b', 'BOSS 直聘'), el('p', '在官网完成扫码或验证，回到这里粘贴所选材料。')),
-        buttons(
-          action(
-            '进入 BOSS 直聘 ↗',
-            async () => {
-              const data = await list('accounts');
-              const choices = data.rows.filter((r) => r.url === official);
-              if (choices.length > 1) {
-                notice('请在「账号与登录」中核对旧记录，仅保留一个 BOSS 绑定。');
-                return;
-              }
-              await launch('BOSS 直聘', official, choices[0], false);
-            },
-            'primary',
-          ),
-          link('从 BOSS 找公司 ↗', '/career#companies'),
-        ),
-      ),
       heading('岗位筛选与沟通', '只处理你提供的材料。草稿需本人检查后在官网发送。'),
       pair(field('职位与要求', job), field('简历要点', facts)),
       profilePicker({ action, select, list, buttons, copy, notice }, facts),
@@ -762,7 +625,7 @@
       ),
     );
   }
-  async function open(kind, companies = false) {
+  async function open(kind) {
     if (pending) return;
     window.pauseInterviewVoice?.();
     tab = kind;
@@ -771,7 +634,7 @@
     notice();
     $('practice').hidden = $('steps').hidden = true;
     panel.hidden = $('toolsClose').hidden = false;
-    history.replaceState(null, '', '#' + (companies ? 'companies' : kind));
+    history.replaceState(null, '', '#' + kind);
     for (const key of Object.keys(titles)) {
       if (key === kind) $(key).setAttribute('aria-current', 'page');
       else $(key).removeAttribute('aria-current');
@@ -811,8 +674,15 @@
           heading,
           list,
         });
-      else if (kind === 'boss') boss(await list('board'));
-      else if (kind === 'accounts') (companies ? findCompanies : accounts)(await list('accounts'));
+      else if (kind === 'boss') await bossPanel({
+        body, action, buttons, notice, field, input, pair, list, ai, heading, useJob, manualBoss,
+        async login() {
+          const choices = (await list('accounts')).rows.filter(r => r.url === official);
+          if (choices.length > 1) throw Error('请先在账号与登录核对旧记录。');
+          await launch('BOSS 直聘', official, choices[0], false);
+        },
+      });
+      else if (kind === 'accounts') accounts(await list('accounts'));
       else {
         portals = (await list('accounts')).portals;
         if (!lib) await library();
@@ -841,7 +711,7 @@
   }, true);
   function fromHash() {
     const initial = location.hash.slice(1);
-    if (initial === 'companies') open('accounts', true);
+    if (initial === 'companies') open('boss');
     else if (Object.hasOwn(titles, initial)) open(initial);
   }
   window.addEventListener('hashchange', fromHash);

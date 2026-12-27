@@ -13,6 +13,7 @@ from assistant.modules.career.apply import Applications
 from assistant.adapters.application_services import DesktopApplications
 from assistant.modules.career.workflows import CareerWorkflow
 from assistant.domains.career.matching import compare
+from assistant.modules.career.boss import Boss
 
 
 async def evidence(body):
@@ -36,6 +37,12 @@ def install(actions, folder, root, chat, redact, write, policy):
         )
     )
     applications = Applications(DesktopApplications(folder))
+    boss = Boss(folder)
+    actions.add(Action(
+        "career.boss", "career.boss", boss.invoke,
+        ("op", "revision", "confirmed", "settings", "kind", "items", "ticket", "id", "success"),
+        ("result",),
+    ))
     career = Career(
         CareerStore(folder),
         chat,
@@ -127,4 +134,4 @@ def install(actions, folder, root, chat, redact, write, policy):
         ("jobs.screen", "工作流 · 提取面试重点", tools.screen, ("job", "facts"), "items"),
     ):
         policy.register(actions, Action(name, "internal.workflow", handler, inputs, (out,)), title)
-    return applications, career, CareerWorkflow(Tools(actions, {"internal.workflow"}, policy))
+    return applications, career, CareerWorkflow(Tools(actions, {"internal.workflow"}, policy)), boss

@@ -34,6 +34,23 @@ def server(folder):
         assert url == "https://www.zhipin.com/web/user/"
 
     career_tools.open_window = mock_launch
+    from assistant.adapters.boss import BossEdge
+
+    async def fake_read(self, account, prefs, expected):
+        return "示例用户", [
+            dict(id=f"job{i:04}", title="Java 后端实习生", company=f"示例科技 {i + 1}",
+                 city="北京", salary="300 元/天", recruiter=f"招聘专员 {i + 1}",
+                 detail="Java 后端实习生 · 2028 届 · Redis、Spring Boot")
+            for i in range(55)
+        ]
+
+    async def fake_open(self, account, url):
+        return None
+
+    async def fake_deliver(self, page, row, user, kind, text):
+        assert user == "示例用户" and kind == "hello" and text == "您好，想了解实习岗位。"
+
+    BossEdge.read, BossEdge.open, BossEdge.deliver = fake_read, fake_open, fake_deliver
     from tests.test_desktop import FakeModel
 
     class Coach(FakeModel):
@@ -74,7 +91,12 @@ def check(folder, url):
         page.set_default_timeout(5000)
 
         def click(text):
-            page.get_by_role("button", name=text, exact=True).first.click()
+            button = page.get_by_role("button", name=text, exact=True).first
+            button.wait_for()
+            # New practice controls render before the library refresh completes.
+            if text in ("模型重新出题", "暂停", "提交回答", "模型点评", "导出 Markdown", "复测此题"):
+                page.locator("main[aria-busy=true]").wait_for(state="hidden")
+            button.click()
 
         def snap(tag):
             if os.getenv("PA_UI_SHOTS"):
@@ -155,20 +177,9 @@ def check(folder, url):
         click("保存官网")
         click("已核对")
         page.get_by_text("示例公司", exact=True).wait_for()
-        click("从 BOSS 找公司")
-        page.get_by_label("公司名单", exact=True).fill("商汤、美团、测试单位")
-        click("按名单添加官网")
-        page.get_by_text("新增 2 家 · 已有 0 家 · 待核对 1 家", exact=True).wait_for()
-        page.get_by_label("实习方向", exact=True).select_option("医疗影像")
-        click("检索并添加官网")
-        page.get_by_text("新增 1 家 · 已有 0 家 · 待核对 0 家", exact=True).wait_for()
-        page.get_by_text("本次实时检索匹配 0 条", exact=False).wait_for()
-        snap("companies")
-        click("查看招聘官网")
-        page.get_by_label("筛选官网", exact=True).fill("3D重建")
+        assert "从 BOSS 找公司" not in page.inner_text("#toolBody")
+        page.get_by_label("筛选官网", exact=True).fill("示例")
         assert page.locator(".site-catalog .portal-row:visible").count() == 1
-        official = page.get_by_role("link", name="BOSS 公开线索 ↗").first
-        assert "noopener" in official.get_attribute("rel")
         page.get_by_label("筛选官网", exact=True).fill("")
         boss = page.locator(".site-catalog .portal-row").filter(has=page.get_by_text("BOSS 直聘", exact=True))
         assert boss.count() == 1
@@ -234,6 +245,33 @@ def check(folder, url):
         click("确认解除")
         boss.get_by_text("首次登录 ↗").wait_for()
         click("BOSS 求职助手")
+        page.get_by_text("尚未绑定 BOSS 直聘", exact=True).wait_for()
+        click("首次登录 ↗")
+        click("筛选设置")
+        assert page.get_by_label("每日上限", exact=True).input_value() == "50"
+        page.get_by_label("简历要点", exact=True).fill("Java 后端项目，使用 Redis")
+        click("保存筛选设置")
+        click("立即筛选")
+        page.locator(".boss-row").first.wait_for()
+        assert page.locator(".boss-row").count() == 50
+        page.locator(".boss-row input").first.check()
+        snap("boss")
+        click("待确认")
+        page.locator(".boss-row textarea").fill("您好，想了解实习岗位。")
+        click("确认并依次打招呼")
+        page.locator(".boss-review").wait_for()
+        page.keyboard.press("Escape")
+        assert page.locator(".boss-row").count() == 1
+        click("确认并依次打招呼")
+        click("确认依次打招呼")
+        page.get_by_role("button", name="检查回复", exact=True).wait_for()
+        assert page.locator(".boss-row").count() == 1
+        click("今日推荐")
+        page.set_viewport_size({"width": 390, "height": 760})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        snap("boss-narrow")
+        page.set_viewport_size({"width": 1360, "height": 820})
+        click("手动分析与看板")
         click("从资料库选取")
         click("加入简历要点")
         page.get_by_text("已加入简历要点。内容仍在本机。", exact=True).wait_for()

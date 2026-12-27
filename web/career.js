@@ -64,6 +64,9 @@ document.addEventListener('keydown', (e) => {
 
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
+  boss_login: '请在独立 Edge 窗口核实 BOSS 账号并完成登录或验证，关闭该窗口后重新筛选。',
+  boss_page: '无法核实 BOSS 页面或操作结果。已停止，请到官网核实后再继续。',
+  boss_target: '无法唯一核对岗位、招聘者或消息状态。请检查是否勾选同一招聘者，涉及发送请先在官网核实。',
   joburl: '目前支持商汤、字节和联影的官方岗位详情链接，请去掉跟踪参数。',
   jobpage: '详情无法核实、已过期或有条件不符，请刷新岗位并核对官网。',
   applyedge: '请先关闭该账号已打开的独立 Edge 窗口，再重新打开投递窗口。',

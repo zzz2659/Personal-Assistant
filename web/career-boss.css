@@ -1,0 +1,30 @@
+.boss-meta, .boss-row, .boss-counts>div, .boss-empty {display:grid;gap:6px;min-width:0}
+.boss-meta small, .boss-row small, .boss-counts small, .boss-empty small {color:var(--muted)}
+.boss-tabs {border-bottom:1px solid var(--line);gap:18px}
+.boss-tabs button {background:none;padding:8px 2px 12px;border:0;border-radius:0;color:var(--muted);border-bottom:2px solid transparent}
+.boss-tabs button[aria-pressed=true] {color:var(--accent);font-weight:600;border-color:currentColor}
+#toolBody>.boss-tabs button {border-radius:0}
+.boss-row details {padding:0;margin:0;border:none}
+.boss-row details[open] p {padding:8px 10px;background:var(--field);border-radius:10px}
+.boss-counts {display:grid;grid-template-columns:repeat(4,1fr);padding:18px 0;background:var(--field);border-radius:18px}
+.boss-counts>div {padding-left:clamp(10px,3vw,32px);border-left:1px solid var(--line);gap:4px}
+.boss-counts>div:first-child {border:0}
+.boss-counts b {font-size:22px;color:var(--accent);font-variant-numeric:tabular-nums}
+.boss-empty {padding:60px 12px;text-align:center;line-height:1.9}
+.boss-title {display:flex;align-items:center;font-size:16px;gap:10px}
+#toolBody input[type=checkbox] {width:17px;height:17px;flex:none;cursor:pointer;margin:0 4px 0 0}
+.boss-row {padding:18px 2px;border-top:1px solid var(--line);overflow-wrap:anywhere;gap:10px}
+.boss-score,.boss-message {border-radius:12px;background:var(--accent-soft);color:var(--accent);padding:5px 12px}
+.boss-row p,.boss-review p {white-space:pre-wrap;margin:0;line-height:1.8;overflow-wrap:anywhere}
+.boss-row summary,.boss-row>.tool-buttons>button {cursor:pointer;color:var(--accent);padding:5px 9px;border:0;background:none;font-size:14px}
+.boss-row .tool-buttons details[open] {flex-basis:100%}
+.boss-bottom {position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--rim);padding:14px 0;z-index:1}
+.boss-review>div {padding:14px 0;border-bottom:1px solid var(--line)}
+.boss-warning {color:var(--error)}
+@media(max-width:650px) {
+  .boss-tabs {gap:10px}
+  .boss-tabs button {font-size:13px;padding:6px 0}
+  .boss-counts small {font-size:12px}
+  .boss-title {font-size:14px}
+  .boss-bottom {gap:5px}
+}
