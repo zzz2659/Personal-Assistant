@@ -35,6 +35,8 @@ STATUS = {
     },
     "provider_storage": 500,
     **{k: 400 for k in ("portal", "identifier", "duplicate", "query")},
+    "edge": 503,
+    "linked": 409,
     "document": 422,
     "invalid": 400,
     "unsupported": 400,

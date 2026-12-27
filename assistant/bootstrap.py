@@ -126,7 +126,7 @@ def build(
             "accounts",
             "career.accounts",
             Accounts(folder).invoke,
-            (*entry, "url", "site", "alias", "identifier", "method"),
+            (*entry, "url", "site", "alias", "identifier", "method", "companies"),
             ("result",),
         ),
         (

@@ -26,6 +26,8 @@ for (const e of document.querySelectorAll('[data-icon]')) {
 }
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
+  edge: '无法启动独立窗口。请检查 Edge 安装、目录权限和 UserDataDir 策略。',
+  linked: '账号已绑定入口，不能更换站点。请先在原窗口退出并移除关联账号。',
   portal: '请填写公开的 HTTPS 招聘入口，不含查询参数、账号信息或登录令牌。预设平台请使用原始官网地址。',
   query: '搜索只接受公开的公司、岗位和城市关键词，请移除私人信息与特殊符号。',
   vault: '本机加密记录无法读写，请核对当前 Windows 账号及文件权限。',
@@ -34,7 +36,7 @@ const errors = {
   search: '搜索服务暂不可用。可以打开官网，手动加入已核实的资料。',
   large: '请缩短材料。岗位最多 6000 字，简历最多 12000 字，文件最大 5 MB。',
   document: '无法提取文字。请使用未加密的文字版 PDF（最多 12 页）、DOCX、UTF-8 文本，或直接粘贴。',
-  conflict: '进度已改变，请点击左侧场次加载最新记录。',
+  conflict: '记录已改变，请重新打开列表或加载最新场次。',
   busy: '模型正忙，请稍后再试。',
   missing: '找不到该场次。',
   write: '文件写入失败，原答已保留，可重新导出。',

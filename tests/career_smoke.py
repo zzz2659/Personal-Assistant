@@ -10,6 +10,18 @@ def server(folder):
     import asyncio
     from aiohttp.test_utils import TestServer, unused_port
     from assistant.bootstrap import build
+    from assistant.adapters.storage import career_tools
+    from assistant.adapters import career_search
+
+    async def empty(*args):
+        return []
+
+    career_search.rss = career_search.hermes = empty
+
+    def mock_launch(folder, uid, url):
+        assert url == "https://www.zhipin.com/web/user/"
+
+    career_tools.open_window = mock_launch
     from tests.test_desktop import FakeModel
 
     class Coach(FakeModel):
@@ -58,18 +70,35 @@ def check(folder, url):
         page.locator("#jobs option").first.wait_for(state="attached")
         snap("setup")
         click("账号与登录")
-        official = page.get_by_role("link", name="登录 BOSS 直聘 ↗")
-        assert official.get_attribute("href") == "https://www.zhipin.com/web/user/"
+        page.get_by_role("button", name="独立登录 ↗").first.wait_for()
+        click("＋ 添加官网")
+        page.get_by_label("官网公司名", exact=True).fill("示例公司")
+        page.get_by_label("招聘地址", exact=True).fill("https://career.example.org/")
+        click("保存官网")
+        click("已核对")
+        page.get_by_text("示例公司", exact=True).wait_for()
+        click("从 BOSS 找公司")
+        page.get_by_label("公司名单", exact=True).fill("商汤、美团、测试单位")
+        click("按名单添加官网")
+        page.get_by_text("新增 2 家 · 已有 0 家 · 待核对 1 家", exact=True).wait_for()
+        page.get_by_label("实习方向", exact=True).select_option("医疗影像")
+        click("检索并添加官网")
+        page.get_by_text("新增 1 家 · 已有 0 家 · 待核对 0 家", exact=True).wait_for()
+        page.get_by_text("本次实时检索匹配 0 条", exact=False).wait_for()
+        snap("companies")
+        click("查看招聘官网")
+        page.get_by_label("筛选官网", exact=True).fill("3D重建")
+        assert page.locator(".site-catalog .portal-row:visible").count() == 1
+        official = page.get_by_role("link", name="BOSS 公开线索 ↗").first
         assert "noopener" in official.get_attribute("rel")
-        page.context.route(
-            "https://www.zhipin.com/**",
-            lambda route: route.fulfill(body="<title>Mock login</title>"),
-        )
-        with page.expect_popup() as popup:
-            official.click()
-        popup.value.wait_for_load_state()
-        assert popup.value.url == "https://www.zhipin.com/web/user/"
-        popup.value.close()
+        page.get_by_label("筛选官网", exact=True).fill("")
+        click("独立登录 ↗")
+        page.locator("#toolBody").get_by_text("BOSS 直聘 · 个人求职", exact=True).wait_for()
+        click("继续登录 ↗")
+        page.get_by_text("已请求打开", exact=False).wait_for()
+        click("移除")
+        click("移除记录")
+        page.locator("#toolBody").get_by_text("BOSS 直聘 · 个人求职", exact=True).wait_for(state="hidden")
         snap("accounts")
         click("＋ 添加账号")
         page.get_by_label("账号别名", exact=True).fill("测试校招")

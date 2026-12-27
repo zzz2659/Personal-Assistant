@@ -708,3 +708,36 @@ select {
     grid-template-columns: 1fr;
   }
 }
+.site-catalog,
+.company-results {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.site-catalog .portal-row[hidden] {
+  display: none;
+}
+.site-catalog .portal-row > div:first-child {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.site-catalog .tool-link:not(.primary) {
+  font-size: 12px;
+  padding: 0;
+  min-height: unset;
+}
+.site-catalog small {
+  display: block;
+}
+.tool-heading small,
+.tool-heading p {
+  overflow-wrap: anywhere;
+}
+.tool-pair > .tool-buttons {
+  align-self: end;
+}
+.company-results a {
+  justify-content: start;
+  text-align: left;
+  white-space: normal;
+}

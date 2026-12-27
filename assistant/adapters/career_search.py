@@ -11,6 +11,7 @@ import httpx
 from defusedxml import ElementTree
 from assistant.contracts.ports import Failure, string
 from assistant.adapters.storage.career_tools import portal
+from assistant.domains.career.portals import DIRECTIONS, VERIFIED, ALIASES, canonical
 
 
 def public_terms(value, limit=56):
@@ -135,6 +136,65 @@ async def hermes(root, query):
             await proc.wait()
 
 
+def recruiter_hits(hits, kind, company, direction):
+    rows = {}
+    for hit in hits:
+        title = str(hit.get("title") or "").strip()[:130]
+        url = hit.get("url")
+        if not title or not isinstance(url, str):
+            continue
+        if kind == "bossIndex":
+            # No requests to BOSS or to result URLs. Only show public index references.
+            if not re.fullmatch(
+                r"https://(?:www|m)\.zhipin\.com/(?:zhaopin|job_detail)/[A-Za-z0-9_~-]+(?:\.html|/)?",
+                url,
+            ):
+                continue
+            text = title + " " + str(hit.get("description") or "")[:350]
+            terms = {
+                "后端": "后端|后台|Java|服务端",
+                "AI": "AI|大模型|多模态|人工智能",
+                "算法": "算法",
+                "三维重建": "三维重建|3D重建|3DGS|SLAM",
+                "医疗影像": "医学影像|医疗影像|医学图像",
+                "计算机视觉": "视觉|图像",
+            }
+            if "实习" not in text or not re.search(terms[direction], text, re.I):
+                continue
+            names = list(
+                dict.fromkeys(
+                    canonical(n) for n in (*VERIFIED, *ALIASES) if n in title and n != "BOSS 直聘"
+                )
+            )
+            if not names:
+                # Only explicit employer fields, never infer an employer from a location or job title.
+                match = re.search(
+                    r"(?:招聘[」】]\s*[-_· ]\s*|公司名称[：:]\s*)([\u4e00-\u9fffA-Za-z0-9（）()]{2,40})(?=\s*[-_|· ]|\s*$)",
+                    title,
+                )
+                if (
+                    match
+                    and "BOSS" not in match[1].upper()
+                    and not re.search(r"\d{7}|直聘|招聘|实习", match[1])
+                ):
+                    names = [match[1]]
+            rows[url] = dict(title=title, url=url, companies=names)
+        else:
+            url = clean_link(url)
+            if (
+                not url
+                or company.casefold() not in title.casefold()
+                or not re.search(r"招聘|校招|加入我们|careers|人才", title, re.I)
+            ):
+                continue
+            try:
+                url = portal(url)
+            except Failure:
+                continue
+            rows[url] = dict(title=title, url=url)
+    return list(rows.values())[:10]
+
+
 class PublicSearch:
     def __init__(self, root):
         self.root = root
@@ -142,10 +202,13 @@ class PublicSearch:
 
     async def invoke(self, body):
         kind = body.get("kind")
-        if kind not in ("internships", "research") or body.get("consent") is not True:
+        if (
+            kind not in ("internships", "research", "bossIndex", "careerSite")
+            or body.get("consent") is not True
+        ):
             raise Failure("forbidden")
-        company = public_terms(body.get("company"), 32)
-        term = public_terms(body.get("term"))
+        company = "" if kind == "bossIndex" else public_terms(body.get("company"), 40)
+        term = "" if kind == "careerSite" else public_terms(body.get("term"))
         host = urlsplit(portal(body["site"])).hostname if body.get("site") else ""
         if kind == "internships" and not host:
             raise Failure("portal")
@@ -158,6 +221,13 @@ class PublicSearch:
             if kind == "internships"
             else [company + term + "面经", company + "面试流程", f"{company} {term} 面试题"]
         )
+        if kind == "bossIndex":
+            if term not in DIRECTIONS and term != "全部方向":
+                raise Failure("query")
+            choices = DIRECTIONS if term == "全部方向" else [term]
+            terms = ["site:zhipin.com " + ("医学影像" if t == "医疗影像" else t) + " 实习生" for t in choices]
+        elif kind == "careerSite":
+            terms = [company + " 校园招聘 官网"]
         async with self.lock:
             try:
                 async with asyncio.timeout(14):
@@ -169,9 +239,26 @@ class PublicSearch:
             except TimeoutError:
                 raise Failure("search") from None
         good = [s for s in sources if isinstance(s, list)]
+        if kind == "bossIndex":
+            selected = {}
+            for i, batch in enumerate(sources):
+                if not isinstance(batch, list):
+                    continue
+                for r in recruiter_hits(
+                    [x for x in batch if isinstance(x, dict)], kind, "", choices[i % len(choices)]
+                ):
+                    selected[r["url"]] = r
+            return dict(
+                rows=list(selected.values()),
+                partial=len(good) < len(sources),
+                date=date.today().isoformat(),
+            )
         if not good:
             raise Failure("search")
-        rows = filtered(
-            [row for batch in good for row in batch if isinstance(row, dict)], kind, host, company
+        hits = [row for batch in good for row in batch if isinstance(row, dict)]
+        rows = (
+            recruiter_hits(hits, kind, company, "")
+            if kind == "careerSite"
+            else filtered(hits, kind, host, company)
         )
         return dict(rows=rows, partial=len(good) < len(sources), date=date.today().isoformat())
