@@ -50,9 +50,12 @@ class Conversations:
                 raise Failure("busy")
         # Stay admitted during a dropped HTTP connection until the turn settles.
         task = asyncio.create_task(self._turn(thread, text, model, key))
+        self.track(task, thread, key)
+        return await asyncio.shield(task)
+
+    def track(self, task, thread=0, key=None):
         self.running[task] = (thread, key)
         task.add_done_callback(self._finished)
-        return await asyncio.shield(task)
 
     def _finished(self, task):
         self.running.pop(task, None)

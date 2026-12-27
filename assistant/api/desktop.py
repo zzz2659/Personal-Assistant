@@ -1,10 +1,20 @@
 """Loopback-only HTTP boundary. Static routes map to the same use cases as v1."""
+import asyncio
+from assistant.adapters.documents.career import extract
 from aiohttp import web
 from markdown_it import MarkdownIt
 from assistant.contracts.ports import Failure, integer, string
 
 GRANTS = frozenset(
-    {"chat", "github.plan", "codex.read", "codex.copy", "documents.write", "career.compare"}
+    {
+        "chat",
+        "github.plan",
+        "codex.read",
+        "codex.copy",
+        "documents.write",
+        "career.compare",
+        "career.local",
+    }
 )
 MARKDOWN = (
     MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table").disable("image")
@@ -22,6 +32,7 @@ STATUS = {
         for code in ("url", "key", "name", "model", "duplicate", "changed", "config")
     },
     "provider_storage": 500,
+    "document": 422,
     "invalid": 400,
     "unsupported": 400,
     "forbidden": 403,
@@ -79,6 +90,9 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
                 "/": "index.html",
                 "/app.js": "app.js",
                 "/providers.js": "providers.js",
+                "/career": "career.html",
+                "/career.js": "career.js",
+                "/career.css": "career.css",
                 "/github.js": "github.js",
                 "/style.css": "style.css",
             }[r.path]
@@ -145,6 +159,19 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
             raise Failure("invalid")
         return web.json_response({"models": await deepseek.configure(data.get("key"))})
 
+    async def import_material(r):
+        if "career.local" not in GRANTS:
+            raise Failure("forbidden")
+        if r.content_length is None or r.content_length > 7 * 1024 * 1024:
+            raise Failure("large")
+        try:
+            body = await r.clone(client_max_size=7 * 1024 * 1024).json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        if not isinstance(body, dict):
+            raise Failure("invalid")
+        return web.json_response(await asyncio.to_thread(extract, body))
+
     async def invoke(r):
         try:
             body = await r.json()
@@ -177,7 +204,17 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
         app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
     if deepseek is not None:
         app.router.add_post("/v1/deepseek", configure_deepseek)
-    for path in ("/", "/app.js", "/providers.js", "/github.js", "/style.css"):
+    app.router.add_post("/v1/career/import", import_material)
+    for path in (
+        "/career",
+        "/career.js",
+        "/career.css",
+        "/",
+        "/app.js",
+        "/providers.js",
+        "/github.js",
+        "/style.css",
+    ):
         app.router.add_get(path, asset)
     for path, handler in {
         "/health": health,

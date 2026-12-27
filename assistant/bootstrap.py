@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 from assistant.adapters.codex import reader
+from assistant.adapters.documents.career import redact, write_report
+from assistant.adapters.storage.career import CareerStore
+from assistant.application.career import Career
 from assistant.adapters.github import GitHubSync
 from assistant.adapters.hermes.runtime import HermesModel
 from assistant.adapters.deepseek.provider import DeepSeek
@@ -40,6 +43,7 @@ def build(
     docs = documents or LocalDocuments(
         folder,
         {
+            "career.interview": ROOT / "skills/career/interview/SKILL.md",
             "common.chat": ROOT / "skills/common/chat/SKILL.md",
             "github": ROOT / "hermes-agent/skills/software-development/github/SKILL.md",
         },
@@ -85,6 +89,28 @@ def build(
             ("resume_version", "job_version", "items"),
         )
     )
+    career = Career(
+        CareerStore(folder),
+        chat,
+        redact,
+        lambda sid, text: write_report(folder / "career-reports", sid, text),
+    )
+    version = ("id", "rev")
+    material = ("resume", "job", "label", "title")
+    coach = (*version, "model", "index", "task")
+    for name, inputs, outputs in (
+        ("library", (), ("materials", "sessions", "models", "default")),
+        ("session", ("id",), ("session",)),
+        ("sanitize", material, material),
+        ("match", ("resume", "job", "confirmed", "mode", "round", "minutes"), ("session",)),
+        ("step", (*version, "op", "answer", "index"), ("session",)),
+        ("preview", coach, ("model", "text", "ticket")),
+        ("coach", (*coach, "ticket", "consent"), ("session",)),
+        ("export", version, ("path",)),
+    ):
+        actions.add(
+            Action("career." + name, "career.local", getattr(career, name), inputs, outputs)
+        )
     return create_app(
         ROOT / "web", host, chat, bridge, actions, deepseek=deepseek, providers=providers
     )

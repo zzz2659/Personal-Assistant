@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
+$('careerOpen').onclick=()=>window.open('/career','_blank','noopener');
 const icons={
+ case:'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Zm4 0V5q0-2 2-2h4q2 0 2 2v2M2 12q10 4 20 0M12 13v3',
  branch:'M6 3v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM18 9c0 6-4 9-9 9',
  panel:'M5 3.5h14Q21.5 3.5 21.5 6v12q0 2.5-2.5 2.5H5Q2.5 20.5 2.5 18V6Q2.5 3.5 5 3.5ZM9 4v16',
  write:'M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M17 3a2.7 2.7 0 0 1 4 4L12 16l-5 1 1-5z',

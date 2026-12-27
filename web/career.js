@@ -1,0 +1,549 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const paths = {
+  back: 'M20 12H4m7-7-7 7 7 7',
+  next: 'M4 12h16m-7-7 7 7-7 7',
+  plus: 'M12 4v16M4 12h16',
+  case: 'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Zm4 0V5q0-2 2-2h4q2 0 2 2v2M2 12q10 4 20 0M12 13v3',
+  doc: 'M5 3h10l4 4v14H5ZM14 3v5h5M8 12h8m-8 4h6',
+  shield: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6',
+  upload: 'M4 15v5h16v-5M12 3v13m-5-8 5-5 5 5',
+  refresh: 'M21 10a9 9 0 1 0-2 8M21 4v6h-6',
+  spark: 'M9 5q1 8 7 8-6 1-7 8-1-7-7-8 6 0 7-8ZM18 2v7m-3-4h6',
+};
+for (const e of document.querySelectorAll('[data-icon]')) {
+  const ns = 'http://www.w3.org/2000/svg',
+    svg = document.createElementNS(ns, 'svg'),
+    p = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', paths[e.dataset.icon]);
+  svg.append(p);
+  e.replaceWith(svg);
+}
+const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
+const errors = {
+  large: '请缩短材料。岗位最多 6000 字，简历最多 12000 字，文件最大 5 MB。',
+  document: '无法提取文字。请使用未加密的文字版 PDF（最多 12 页）、DOCX、UTF-8 文本，或直接粘贴。',
+  conflict: '进度已改变，请点击左侧场次加载最新记录。',
+  busy: '模型正忙，请稍后再试。',
+  missing: '找不到该场次。',
+  write: '文件写入失败，原答已保留，可重新导出。',
+  invalid: '请检查材料是否为空或超出长度限制。',
+  forbidden: '未通过确认，请重新预览。',
+  coach: '模型未返回符合要求的内容。已保留原记录，可重试。',
+  unsupported: '所选模型不可用，请刷新并更换。',
+};
+let lib,
+  current,
+  chosen = '',
+  busy = false;
+const drafts = new Map();
+const el = (tag, text = '', cls = '') => {
+  const n = document.createElement(tag);
+  if (text) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+function box(cls, ...children) {
+  const n = el('div', '', cls);
+  n.append(...children);
+  return n;
+}
+function btn(text, fn, cls = '') {
+  const n = el('button', text, cls);
+  n.type = 'button';
+  n.onclick = () => run(fn);
+  return n;
+}
+function tell(text = '', ok = false) {
+  $('message').hidden = !text;
+  $('message').textContent = text;
+  $('message').className = ok ? 'good' : '';
+  if (text) $('message').scrollIntoView({ block: 'nearest' });
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  tell();
+  const main = document.querySelector('main');
+  main.setAttribute('aria-busy', 'true');
+  const controls = [
+    ...document.querySelectorAll('main button,aside button,main textarea,main input,main select'),
+  ].filter((x) => !x.disabled);
+  controls.forEach((x) => (x.disabled = true));
+  try {
+    await fn();
+  } catch (e) {
+    tell(e.message || '操作未完成，请重试。');
+  } finally {
+    busy = false;
+    controls.forEach((x) => (x.disabled = false));
+    main.removeAttribute('aria-busy');
+  }
+}
+async function api(action, input = {}) {
+  const file = action === 'import';
+  let r;
+  try {
+    r = await fetch(file ? '/v1/career/import' : '/v1/invoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(file ? input : { action: 'career.' + action, input }),
+    });
+  } catch {
+    throw Error('连接中断，请重新打开场次核对进度。');
+  }
+  const result = await r.json().catch(() => ({}));
+  if (!r.ok)
+    throw Error(
+      errors[result.error] ||
+        '请求未完成（' + (result.error || r.status) + '）。请检查模型或服务状态，原记录仍保留。',
+    );
+  return result;
+}
+function confirmView(title, tip, content, action) {
+  const d = $('confirm');
+  $('dialogTitle').textContent = title;
+  $('dialogTip').textContent = tip;
+  $('content').replaceChildren(content);
+  $('approve').textContent = action;
+  return new Promise((resolve) => {
+    d.returnValue = '';
+    d.onclose = () => resolve(d.returnValue === 'yes');
+    d.showModal();
+  });
+}
+function steps(i) {
+  document
+    .querySelectorAll('#steps li')
+    .forEach((n, k) => (n.className = k === i ? 'active' : k < i ? 'complete' : ''));
+}
+function counts() {
+  for (const k of ['resume', 'job'])
+    $(k + 'Count').textContent = $(k).value.length + ' / ' + $(k).maxLength;
+}
+function selectVersion(kind) {
+  const v = lib.materials.find((x) => x.id === Number($(kind + 's').value));
+  $(kind).value = v?.text || '';
+  $(kind === 'job' ? 'title' : 'label').value = v?.name || '';
+  counts();
+}
+for (const k of ['resume', 'job']) {
+  $(k + 's').onchange = () => selectVersion(k);
+  $(k).oninput = counts;
+}
+function navigation() {
+  $('history').replaceChildren();
+  if (!lib.sessions.length) $('history').append(el('p', '完成岗位匹配后，可在这里继续练习。'));
+  for (const s of lib.sessions) {
+    const b = btn('', () => openSession(s.id), current?.id === s.id ? 'active' : '');
+    b.append(
+      el('span', s.title),
+      el('small', '#' + s.id + ' · 简历 V' + s.resume + ' · ' + phase[s.phase]),
+    );
+    b.title = s.label + ' · ' + s.updated + ' UTC';
+    $('history').append(b);
+  }
+}
+async function library() {
+  lib = await api('library');
+  if (!lib.models.includes(chosen))
+    chosen = lib.models.includes(lib.default) ? lib.default : lib.models[0];
+  for (const k of ['job', 'resume']) {
+    const sel = $(k + 's'),
+      old = sel.value;
+    sel.replaceChildren(new Option(k === 'job' ? '新岗位' : '新简历', ''));
+    for (const m of lib.materials.filter((x) => x.kind === k))
+      sel.add(new Option('V' + m.id + ' · ' + m.name, m.id));
+    sel.value = old;
+  }
+  navigation();
+}
+function reset(copy) {
+  current = null;
+  steps(0);
+  $('setup').hidden = false;
+  $('stage').hidden = true;
+  $('materials').reset();
+  if (copy) {
+    for (const k of ['job', 'resume']) {
+      $(k + 's').value = copy[k].id;
+      selectVersion(k);
+    }
+    for (const k of ['mode', 'round', 'minutes']) $(k).value = copy.data[k] === 5 ? 15 : copy.data[k];
+  }
+  history.replaceState(null, '', location.pathname);
+  counts();
+  navigation();
+  window.scrollTo(0, 0);
+}
+$('new').onclick = () => run(() => reset());
+$('refresh').onclick = () =>
+  run(async () => {
+    await library();
+    if (current) await openSession(current.id);
+  });
+$('example').onclick = () =>
+  run(async () => {
+    if (
+      ($('job').value || $('resume').value) &&
+      !(await confirmView(
+        '替换当前输入？',
+        '已保存版本不受影响。',
+        el('p', '未保存的输入将替换成虚构示例。'),
+        '使用示例',
+      ))
+    )
+      return;
+    $('jobs').value = $('resumes').value = '';
+    $('title').value = '示例书店 · Java 后端实习生';
+    $('label').value = '后端实习版';
+    $('job').value =
+      '熟悉 Java、MySQL 和 Redis。\n负责订单与库存服务的开发。\n每周到岗 4 天，至少实习 3 个月。\n在校生，有生产环境经验优先。';
+    $('resume').value =
+      '计算机专业硕士在读，近期可到岗，可实习 4 个月。\n我负责 Java 书店项目的库存扣减，用 MySQL 条件更新避免超卖，通过了模拟测试。';
+    counts();
+  });
+$('upload').onclick = () => $('file').click();
+$('file').onchange = () =>
+  run(async () => {
+    const file = $('file').files[0];
+    $('file').value = '';
+    if (!file) return;
+    if (file.size > 5242880) throw Error(errors.large);
+    const data = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result.split(',')[1]);
+      r.onerror = () => reject(Error(errors.document));
+      r.readAsDataURL(file);
+    });
+    const { text } = await api('import', { format: file.name.split('.').pop().toLowerCase(), data });
+    $('resume').value = text;
+    $('resumes').value = '';
+    if (!$('label').value) $('label').value = '导入版';
+    counts();
+    tell('已提取简历文字，请检查顺序和隐私信息。', true);
+  });
+$('materials').onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    const values = await api(
+      'sanitize',
+      Object.fromEntries(['title', 'label', 'job', 'resume'].map((k) => [k, $(k).value])),
+    );
+    const preview = box('columns'),
+      fields = {};
+    for (const [name, text, caption] of [
+      ['title', 'job', '目标岗位'],
+      ['label', 'resume', '简历版本'],
+    ]) {
+      const a = (fields[name] = el('input')),
+        b = (fields[text] = el('textarea'));
+      for (const [node, key] of [
+        [a, name],
+        [b, text],
+      ]) {
+        node.value = values[key];
+        node.maxLength = $(key).maxLength;
+        node.required = true;
+        node.setAttribute('aria-label', '复核' + key);
+      }
+      preview.append(box('', el('b', caption), a, b));
+    }
+    if (
+      !(await confirmView(
+        '确认保存的内容',
+        '已尝试遮盖常见联系方式。请手动检查姓名、学校、链接和保密信息。可直接编辑下方文字，确认后保存至本机。',
+        preview,
+        '保存并匹配',
+      ))
+    )
+      return;
+    for (const [k, node] of Object.entries(fields)) $(k).value = node.value;
+    counts();
+    const { session } = await api('match', {
+      job: { name: $('title').value, text: $('job').value },
+      resume: { name: $('label').value, text: $('resume').value },
+      round: $('round').value,
+      mode: $('mode').value,
+      minutes: Number($('minutes').value),
+      confirmed: true,
+    });
+    await show(session);
+  });
+};
+const version = () => ({ id: current.id, rev: current.rev });
+function details(title, ...children) {
+  const n = el('details');
+  n.append(el('summary', title), ...children);
+  return n;
+}
+function evidence(d) {
+  const list = box('');
+  for (const e of d.items) {
+    const style = { 不符合: 'bad', 有线索: 'info', 符合: 'ok' }[e.status] || '';
+    list.append(
+      box(
+        'evidence',
+        box('', el('span', e.status, 'flag ' + style), el('small', e.group + ' · ' + e.label)),
+        box('', el('small', '岗位原文'), el('p', e.source)),
+        box('', el('p', e.proof || '简历未提供直接证据'), el('small', e.tip)),
+      ),
+    );
+  }
+  return list;
+}
+function picker() {
+  const select = el('select');
+  select.title = '按次确认后才会发送材料';
+  select.setAttribute('aria-label', '面试模型');
+  for (const m of lib.models) select.add(new Option(m, m));
+  select.value = chosen;
+  select.onchange = () => (chosen = select.value);
+  return select;
+}
+async function coach(task, index) {
+  const input = { ...version(), task, index, model: chosen };
+  const p = await api('preview', input);
+  if (
+    !(await confirmView(
+      task === 'ask' ? '让模型重新出题' : '获取模型点评',
+      '以下材料将发送至 ' + chosen + '，可能消耗模型额度。确认前请检查隐私信息。',
+      el('pre', p.text),
+      '确认发送',
+    ))
+  )
+    return;
+  tell('正在等待 ' + chosen + ' 回复…', true);
+  const { session } = await api('coach', { ...input, ticket: p.ticket, consent: true });
+  tell();
+  await show(session, false);
+  if (task === 'review')
+    $('stage').querySelectorAll('article')[index]?.scrollIntoView({ block: 'start' });
+}
+async function step(op, extra = {}) {
+  const { session } = await api('step', { ...version(), op, ...extra });
+  await show(session);
+}
+function feedback(t) {
+  return box(
+    'panel',
+    el('h3', '本机分析 · 仅检查表达结构'),
+    el('p', t.feedback.evidence),
+    el('h3', '优先改进'),
+    el('p', t.feedback.action),
+    el('h3', '参考表达'),
+    el('p', t.feedback.reference),
+    el('h3', '通过标准'),
+    el('p', t.feedback.standard),
+  );
+}
+function review(t, i) {
+  const n = el('article');
+  n.append(
+    el('small', 'Q' + (i + 1) + ' · ' + t.label + ' · ' + t.author),
+    el('h3', t.text || '未覆盖'),
+  );
+  if (!t.answer) {
+    n.append(el('p', t.text ? '未作答' : '本题没有触发'));
+    return n;
+  }
+  n.append(el('div', t.answer, 'answer'), details('查看题目依据', el('p', t.source)), feedback(t));
+  if (t.comment) n.append(el('h3', t.reviewer + ' · 点评（需核实）'), el('p', t.comment));
+  n.append(
+    el('h3', '变式题'),
+    el('p', t.variant),
+    box(
+      'actions',
+      btn(t.comment ? '重新点评' : '模型点评', () => coach('review', i)),
+      btn('复测此题', () => step('retest', { index: i }), 'solid'),
+    ),
+  );
+  return n;
+}
+async function openSession(id) {
+  const { session } = await api('session', { id });
+  await show(session);
+}
+async function show(s, top = true) {
+  current = s;
+  history.replaceState(null, '', '#' + s.id);
+  $('setup').hidden = true;
+  const stage = $('stage'),
+    d = s.data,
+    done = d.phase === 'done',
+    ready = d.phase === 'ready',
+    paused = d.phase === 'paused';
+  stage.hidden = false;
+  stage.replaceChildren();
+  steps(ready ? 1 : done ? 3 : 2);
+  const num = d.turns.filter((t) => t.answer).length;
+  stage.append(
+    box(
+      'row hero',
+      box(
+        '',
+        el('h1', s.job.name),
+        el(
+          'p',
+          '#' +
+            s.id +
+            ' · 岗位 V' +
+            s.job.id +
+            ' · ' +
+            s.resume.name +
+            ' V' +
+            s.resume.id +
+            ' · ' +
+            d.round +
+            ' · ' +
+            d.minutes +
+            ' 分钟',
+        ),
+      ),
+      ready ? btn('换一版材料', () => reset(s)) : el('span', phase[d.phase], 'flag ok'),
+    ),
+  );
+  if (ready) {
+    const pending = d.items.filter((x) => ['待确认', '不符合'].includes(x.status)).length;
+    stage.append(
+      box(
+        'panel',
+        el('h2', '面试计划 · 3 道主问题 + 1 次追问'),
+        el('p', '项目经历 → 针对首答追问 → 方案取舍 → 岗位验证。按岗位与简历自拟，未检索公司真题。'),
+      ),
+      box(
+        'row',
+        box(
+          '',
+          el('h2', '岗位匹配 · ' + pending + ' 项需核对'),
+          el('p', '技能词仅作线索，未覆盖的要求请对照原文确认。'),
+        ),
+        btn('开始模拟面试', () => step('start'), 'solid'),
+      ),
+      evidence(d),
+    );
+  } else {
+    if (d.parent)
+      stage.append(
+        details(
+          '复测来源 · 场次 #' + d.parent.id + ' 第 ' + (d.parent.index + 1) + ' 题',
+          el('p', d.parent.answer),
+          el('p', d.parent.action),
+          btn('查看原场次', () => openSession(d.parent.id)),
+        ),
+      );
+    if (done) {
+      stage.append(
+        box(
+          'row hero',
+          el('h2', '面试复盘 · 已答 ' + num + ' / ' + d.turns.length),
+          box(
+            'row',
+            picker(),
+            btn(
+              '导出 Markdown',
+              async () => {
+                const { path } = await api('export', version());
+                tell('已保存到 ' + path, true);
+              },
+              'solid',
+            ),
+          ),
+        ),
+      );
+      d.turns.forEach((t, i) => stage.append(review(t, i)));
+    } else if (paused) {
+      stage.append(
+        box('panel', el('h2', '已暂停 · 已答 ' + num + ' 题'), el('p', '已提交的回答保存在本机。')),
+        btn('继续面试', () => step('resume'), 'solid'),
+      );
+    } else {
+      const t = d.turns[num],
+        key = s.id + '/' + num,
+        answer = el('textarea');
+      answer.id = 'answer';
+      answer.maxLength = 4000;
+      answer.placeholder = '在这里输入你的回答…';
+      answer.value = drafts.get(key) || '';
+      answer.oninput = () => drafts.set(key, answer.value);
+      const card = el('article');
+      card.append(
+        box(
+          'row',
+          el('span', '第 ' + (num + 1) + ' / ' + (d.parent ? 1 : 4) + ' 题 · ' + t.label, 'flag ok'),
+          el('small', t.author),
+        ),
+        el('h2', t.text, 'question'),
+        details('题目依据', el('p', t.source)),
+        answer,
+        box(
+          'row',
+          box(
+            'row',
+            picker(),
+            btn('模型重新出题', () => coach('ask', num)),
+          ),
+          box(
+            'row',
+            btn('暂停', () => step('pause')),
+            btn(
+              '提交回答',
+              async () => {
+                if (!answer.value.trim()) throw Error('请先输入回答。');
+                await step('answer', { index: num, answer: answer.value });
+                drafts.delete(key);
+              },
+              'solid',
+            ),
+          ),
+        ),
+      );
+      stage.append(card);
+      if (num && d.mode === 'practice') stage.append(feedback(d.turns[num - 1]));
+      stage.append(
+        box(
+          'actions',
+          btn('提前结束', async () => {
+            if (
+              await confirmView(
+                '结束这场练习？',
+                '只记录已提交的回答。未提交的输入不会写入报告。',
+                el('p', '已答 ' + num + ' 题'),
+                '结束并复盘',
+              )
+            )
+              await step('finish');
+          }),
+        ),
+      );
+    }
+    if (!done && num)
+      stage.append(
+        details(
+          '已提交的回答',
+          ...d.turns.slice(0, num).map((t) => box('', el('h3', t.text), el('p', t.answer))),
+        ),
+      );
+    stage.append(details('查看岗位匹配', evidence(d)));
+  }
+  stage.append(
+    details(
+      '查看本场资料',
+      el('h3', s.job.name),
+      el('p', s.job.text),
+      el('h3', s.resume.name),
+      el('p', s.resume.text),
+    ),
+  );
+  if (top) window.scrollTo(0, 0);
+  await library();
+}
+run(async () => {
+  await library();
+  counts();
+  steps(0);
+  const id = Number(location.hash.slice(1));
+  if (Number.isSafeInteger(id) && id > 0) await openSession(id);
+});

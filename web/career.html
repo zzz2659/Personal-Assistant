@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>求职助手 · 个人助手</title>
+    <link rel="stylesheet" href="/career.css" />
+    <script defer src="/career.js"></script>
+  </head>
+  <body>
+    <aside>
+      <a href="/" class="back"><i data-icon="back"></i>个人助手</a>
+      <button id="new" class="solid"><i data-icon="plus"></i>新建练习</button>
+      <section class="recent">
+        <b>最近练习</b
+        ><button id="refresh" class="ghost" aria-label="刷新场次" title="刷新场次">
+          <i data-icon="refresh"></i>
+        </button>
+      </section>
+      <nav id="history" aria-label="练习记录"></nav>
+      <div class="private">
+        <i data-icon="shield"></i>
+        <div>资料保存在本机<small>调用模型前可预览发送内容</small></div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <strong><i data-icon="case"></i>求职助手</strong>
+        <ol id="steps">
+          <li>准备资料</li>
+          <li>岗位匹配</li>
+          <li>模拟面试</li>
+          <li>复盘</li>
+        </ol>
+      </header>
+      <div class="wrap">
+        <div id="message" role="status" hidden></div>
+        <section id="setup">
+          <div class="row hero">
+            <div>
+              <h1>准备一场模拟面试</h1>
+              <p>从目标岗位和你的经历中，找出值得练习的问题。</p>
+            </div>
+            <button id="example"><i data-icon="spark"></i>试用示例</button>
+          </div>
+          <form id="materials">
+            <div class="columns">
+              <article>
+                <div class="row">
+                  <h2><i data-icon="case"></i>目标岗位</h2>
+                  <select aria-label="选择岗位版本" id="jobs"></select>
+                </div>
+                <input
+                  id="title"
+                  required
+                  maxlength="80"
+                  placeholder="公司与岗位，如星河科技 · Java 实习生"
+                  aria-label="公司与岗位"
+                />
+                <textarea
+                  id="job"
+                  required
+                  maxlength="6000"
+                  placeholder="粘贴岗位描述（JD）&#10;&#10;建议包括工作职责、技能要求、工作地点和实习时间。"
+                  aria-label="岗位描述"
+                ></textarea>
+                <div class="row foot">
+                  <span>保留岗位原文作为匹配依据</span><small id="jobCount"></small>
+                </div>
+              </article>
+              <article>
+                <div class="row">
+                  <h2><i data-icon="doc"></i>简历版本</h2>
+                  <select id="resumes" aria-label="选择简历版本"></select>
+                </div>
+                <input
+                  id="label"
+                  required
+                  maxlength="80"
+                  placeholder="版本名，如后端实习版"
+                  aria-label="简历版本名"
+                />
+                <textarea
+                  id="resume"
+                  required
+                  maxlength="12000"
+                  placeholder="粘贴简历，或从下方导入文件&#10;&#10;建议保留项目职责、验证结果和可到岗时间。请移除不必要的个人信息。"
+                  aria-label="简历正文"
+                ></textarea>
+                <div class="row foot">
+                  <button type="button" id="upload" class="ghost">
+                    <i data-icon="upload"></i>导入简历</button
+                  ><small id="resumeCount"></small>
+                </div>
+                <input type="file" id="file" hidden accept=".txt,.md,.pdf,.docx" />
+              </article>
+            </div>
+            <div class="options">
+              <label
+                >面试轮次<select id="round">
+                  <option>技术面</option>
+                  <option>项目面</option>
+                  <option>综合面</option>
+                </select></label
+              >
+              <label
+                >反馈时机<select id="mode">
+                  <option value="strict">结束后复盘</option>
+                  <option value="practice">逐题练习</option>
+                </select></label
+              >
+              <label
+                >目标用时<select id="minutes">
+                  <option value="15">15 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="45">45 分钟</option>
+                </select></label
+              >
+            </div>
+            <div class="row bottom">
+              <small
+                ><i data-icon="shield"></i>本机处理 · 支持文字版 PDF、DOCX、TXT、MD，最大 5 MB</small
+              >
+              <button class="solid" id="preview">预览脱敏结果<i data-icon="next"></i></button>
+            </div>
+          </form>
+        </section>
+        <section id="stage" hidden></section>
+      </div>
+    </main>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2 id="dialogTitle"></h2>
+        <p id="dialogTip"></p>
+        <div id="content"></div>
+        <div class="actions">
+          <button value="cancel" formnovalidate>取消</button
+          ><button class="solid" value="yes" id="approve">确认</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
