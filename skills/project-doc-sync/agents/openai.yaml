@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目文档同步"
+  short_description: "开发收尾时核对九份项目文档，维护任务、版本、验收和新会话交接"
+  default_prompt: "使用 $project-doc-sync 核对本次开发，按实际改动更新项目文档并验证交接记录。"

@@ -1,0 +1,58 @@
+# 电脑端架构
+
+[状态](PROJECT_STATUS.md) · [开发流程](DEVELOPMENT.md) · [历史设计](个人助手架构设计.md)
+
+系统以一个本机 Python 服务承载多个业务模块。前端请求明确的动作，服务端决定权限、数据访问与模型路由。业务功能复用同一套模型、存储、任务与工具接口。
+
+```text
+Edge 电脑网页   web/
+    │  本机 HTTP / WebSocket
+    ▼
+接口与生命周期   assistant/api/
+    │  动作名、输入、服务端权限
+    ▼
+应用层           assistant/application/
+    ├─ 会话、Codex 导入导出
+    ├─ 主助手 → 规则或模型分类 → 求职助手 / 科研助手
+    └─ 任务调度 → 工作流、工具策略、长期记忆
+    │
+    ▼
+业务模块         assistant/modules/ + assistant/domains/
+    │  通过端口调用外部能力
+    ▼
+适配器           assistant/adapters/
+    ├─ Hermes / GPT、DeepSeek、兼容服务商
+    ├─ SQLite、用户加密存储、文档、技能目录
+    └─ 招聘官网、Edge、语音识别、向量检索
+```
+
+## 从入口找实现
+
+| 入口 | 职责与约束 |
+| --- | --- |
+| [启动脚本](../scripts/control.ps1) → [服务](../scripts/server.py) → [组装入口](../assistant/bootstrap.py) | 创建依赖、注册动作、注入模型与存储。测试可替换具体实现 |
+| [电脑接口](../assistant/api/desktop.py) | 单机 aiohttp 服务。检查 Host、来源与请求类型。提供健康检查、能力查询、通用调用及专用的导入和音频通道 |
+| [动作与工具注册](../assistant/application/registry.py) | `GET /v1/capabilities` 按授权列出动作。`POST /v1/invoke` 接收 `action` 和 `input`。拒绝未知动作、越权、额外输入和不符合约定的输出 |
+| [主助手](../assistant/application/agent.py) · [专属助手](../assistant/application/specialists.py) | 主助手处理指令和分类建议。专属助手每次使用独立角色与空历史，按域授予工具权限。材料预览票据一次有效，时限 180 秒 |
+| [求职模块](../assistant/modules/career/module.py) · [领域逻辑](../assistant/domains/career) | 组装匹配、面试、账号、岗位与投递。旧 application 导入路径保留兼容，新逻辑在业务目录维护 |
+| [科研工具](../assistant/modules/research/tools.py) | 仅对本次材料提取研究线索。求职与科研的内部工具分别授权 |
+| [端口](../assistant/contracts/ports.py) · [模型路由](../assistant/adapters/models.py) | GPT 经 Hermes 和本机 Codex 授权，其他模型按服务商选择。错误向调用方返回，不静默切换 |
+
+## 三条关键路径
+
+**指令到执行**。普通聊天沿用会话服务。`agent.plan` 先识别明确指令，不确定时可预览并确认 `agent.classify`。分类只建议去向。专属助手经 `agent.delegate` 预览后执行。[技能目录](../assistant/adapters/documents/catalog.py) 按需扫描 `skills/{career,research}/<目录>/SKILL.md`，仅加载提示正文。工具另由服务端注册与授权。通用聊天、开发文档 Skill 和 GitHub 同步各有独立入口。
+
+**岗位到面试或投递**。[调度器](../assistant/application/tasks.py) 执行 [refresh 或 shortlist](../assistant/modules/career/workflows.py)。前者查询官网，后者读本机记录。先取岗位并筛选，再按配置处理资料与面试重点。默认并发上限为 2，官网检索同时最多 1 项。单次任务最多依赖 10 个单次任务。后台流程没有填写或投递权限。
+
+- [官网适配器](../assistant/adapters/recruiting) 各自负责列表和解析。公司前缀与官网职位号组成 `job_id`，贯穿岗位、提交尝试、看板、面试、复测与报告。修改导入的岗位内容会解除自动关联。手工记录不猜测归属。
+- [投递流程](../assistant/modules/career/apply.py) 由用户逐岗发起，填写与最终提交分别确认，结果不明保留「待核实」。
+- [语音界面](../web/voice.js) 经同源 `/v1/career/stream` 发送本机 16 kHz 单声道音频。X-ASR 给出临时字幕，结束后经 `/v1/career/voice` 校验场次、版本与题号，再由 SenseVoice 校正。提交的文字进入原面试记录与 Markdown 报告。
+
+**存储和外发**。本机用户目录 `%LOCALAPPDATA%\Personal-Assistant` 与源码分离。Windows DPAPI 保护模型凭据、求职资料库、任务和显式记忆。[记忆检索](../assistant/application/memory.py) 在本机按需计算向量。聊天、面试 SQLite 记录及导出含明文。网页只监听回环接口，模型请求、官网读取和 GitHub 发布仍会访问外部服务。
+
+## 如何扩展
+
+- 增加业务 Skill 时使用 UTF-8，元数据包含单行 `name`、`description`。名称按域以 `career-` 或 `research-` 开头，保持唯一。重新扫描后验证预览、权限及失败路径。
+- 增加官网时补充合法域名与链接校验、独立适配器和异常页面用例。登录后的表单支持需独立验证。
+- 增加模型时遵循[模型接入](模型接入.md)的文本接口。增加动作时在所属模块注册权限和数据约定，配套拒绝路径测试。
+- [项目文档同步](../skills/project-doc-sync/SKILL.md) 供开发时的 Codex 使用。它独立于个人助手运行时，不会给聊天模型新增文件操作权限。
