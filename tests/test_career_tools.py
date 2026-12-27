@@ -206,20 +206,19 @@ class Tools(unittest.IsolatedAsyncioTestCase):
             await self.invoke("search", dict(req, term="138" + "00000000"), 400)
             await self.invoke("search", dict(req, consent=False), 403)
             await self.invoke("search", dict(req, site="https://www.zhipin.com/"), 400)
+            await self.invoke("search", dict(req, kind="research"), 403)
             feed.assert_not_called()
             result = await self.invoke("search", req)
             self.assertEqual(
                 [r["url"] for r in result["rows"]], ["https://jobs.example.org/job?id=1"]
             )
             self.assertTrue(result["partial"])
-            hits.append(dict(title="示例 面经", url="https://other.org/read"))
-            hit = await self.invoke("search", dict(req, kind="research"))
-            self.assertEqual(hit["rows"][0]["label"], "公开资料 · 待核实")
+            self.assertEqual(result["rows"][0]["label"], "官网实习线索")
         self.assertFalse(self.model.calls)
 
     async def test_skills_and_isolation(self):
         seen = set()
-        for skill in ("boss", "research", "internships"):
+        for skill in ("boss", "profile", "internships"):
             req = dict(skill=skill, model="one", text="我的岗位材料，电话 " + "138" + "00000000")
             result = await self.invoke("skillPreview", req)
             self.assertIn("[电话]", result["text"])
@@ -232,5 +231,7 @@ class Tools(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call[1], [])
             seen.add(call[3])
         self.assertEqual(len(seen), 3)
+        await self.invoke("skillPreview", dict(req, skill="research"), 400)
+        await self.invoke("skillRun", dict(params, skill="research"), 400)
         await self.invoke("skillPreview", dict(req, skill="accounts"), 400)
         self.assertEqual((await self.call("/state"))["threads"], [])

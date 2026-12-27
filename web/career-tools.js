@@ -9,7 +9,6 @@
     accounts: '账号与登录',
     boss: 'BOSS 求职助手',
     internships: '官网实习岗位',
-    research: '面经与面试计划',
   };
   const official = 'https://www.zhipin.com/web/user/';
   let tab = '',
@@ -454,8 +453,7 @@
     $('title').focus();
   }
 
-  function discovery(kind) {
-    const jobs = kind === 'internships';
+  function internships() {
     const site = select('官网', [...Object.keys(portals).filter((n) => n !== 'BOSS 直聘'), '其他公司']);
     const company = input('公司关键词', '公司名称', 32),
       url = input('招聘官网', 'https://…', 260),
@@ -464,17 +462,13 @@
       items = box(''),
       material = input(
         '资料包',
-        jobs
-          ? '加入检索结果，或粘贴从官网核对过的职位详情和链接。'
-          : '加入面经线索，或粘贴已核实的公开题目、来源链接与时间。',
+        '加入检索结果，或粘贴从官网核对过的职位详情和链接。',
         6500,
         true,
       );
     const needs = input(
       '目标与偏好',
-      jobs
-        ? '填写筛选条件，如城市、毕业届别、出勤天数。'
-        : '填写面试轮次、时间预算、JD 和已脱敏的项目要点。',
+      '填写筛选条件，如城市、毕业届别、出勤天数。',
       2600,
       true,
     );
@@ -492,14 +486,11 @@
     const handoff = action('复制 Codex 检索指令', async () => {
       if (!company.value.trim() || !term.value.trim()) throw Error('请填写公开公司和岗位关键词。');
       const instruction =
-        (jobs ? '$career-internships ' : '$career-interview-research ') +
-        '请联网核对 ' +
+        '$career-internships 请联网核对 ' +
         company.value.trim() +
         ' · ' +
         term.value.trim() +
-        (jobs
-          ? ' 的实习岗位，请限定在已核实的招聘官网，按编号去重。'
-          : ' 的招聘流程、面经和候选人回忆题，区分回忆题与自拟题。') +
+        ' 的实习岗位，请限定在已核实的招聘官网，按编号去重。' +
         '请提供可复查的原文链接、时间和适用范围。';
       if (
         await confirmView(
@@ -518,10 +509,10 @@
           company: company.value.trim(),
           site: url.value.trim(),
           term: term.value.trim(),
-          kind,
+          kind: 'internships',
           consent: true,
         };
-        if (!params.company || !params.term || (jobs && !params.site))
+        if (!params.company || !params.term || !params.site)
           throw Error('请补充公司、岗位关键词和招聘官网。');
         if (
           !(await confirmView(
@@ -532,8 +523,8 @@
               [
                 params.company,
                 params.term,
-                params.site ? new URL(params.site).hostname : '',
-                jobs ? '实习生招聘' : '面试流程、面经与面试题',
+                new URL(params.site).hostname,
+                '实习生招聘',
               ].join(' · '),
             ),
             '开始检索',
@@ -574,7 +565,7 @@
               add.textContent = '已加入';
             });
             const links = buttons(link('核对原文 ↗', row.url), add);
-            if (jobs) links.append(action('带入模拟面试', () => useJob(row.title, text)));
+            links.append(action('带入模拟面试', () => useJob(row.title, text)));
             hits.append(
               box(
                 'tool-hit',
@@ -596,13 +587,11 @@
     );
     body.append(
       heading(
-        jobs ? '实习生职位检索' : '面试流程与候选人经验',
-        jobs
-          ? '仅保留指定官网域名的结果。可切换公司，多次加入资料再统一筛选。'
-          : '区分官方流程、候选人回忆和自拟题。没有原文证据时，只作为线索。',
+        '实习生职位检索',
+        '仅保留指定官网域名的结果。可切换公司，多次加入资料再统一筛选。',
       ),
       pair(field('官网', site), field('公司', company)),
-      field('招聘官网' + (jobs ? '' : '（可选）'), url),
+      field('招聘官网', url),
       field('公开岗位关键词', term),
       box('row', sourceLink, buttons(handoff, search)),
       items,
@@ -610,18 +599,18 @@
       field('来源与内容', material),
       field('目标与偏好', needs),
       ai(
-        kind,
+        'internships',
         () => {
-          if (!needs.value.trim() || (jobs && !material.value.trim()))
+          if (!needs.value.trim() || !material.value.trim())
             throw Error('请补充目标条件，筛选岗位还需要来源材料。');
           return [
             '公司与岗位 · ' + company.value + ' ' + term.value,
             '目标与偏好 · ' + needs.value,
             '资料包',
-            material.value || '未提供资料，仅给自拟计划，说明缺口。',
+            material.value,
           ].join('\n');
         },
-        jobs ? '合并去重并筛选' : '定制面试计划',
+        '合并去重并筛选',
       ),
     );
   }
@@ -683,10 +672,10 @@
         },
       });
       else if (kind === 'accounts') accounts(await list('accounts'));
-      else {
+      else if (kind === 'internships') {
         portals = (await list('accounts')).portals;
         if (!lib) await library();
-        discovery(kind);
+        internships();
       }
     });
   }
@@ -711,7 +700,8 @@
   }, true);
   function fromHash() {
     const initial = location.hash.slice(1);
-    if (initial === 'companies') open('boss');
+    if (initial === 'research') returnToPractice();
+    else if (initial === 'companies') open('boss');
     else if (Object.hasOwn(titles, initial)) open(initial);
   }
   window.addEventListener('hashchange', fromHash);

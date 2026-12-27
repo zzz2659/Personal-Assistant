@@ -14,7 +14,6 @@ ROUTES = (
         "账号与登录",
         "/career#accounts",
     ),
-    (r"面经|面试流程|面试计划|真题", SKILLS["research"], "面经与面试计划", "/career#research"),
     (r"模拟面试|语音面试|练习面试|面试复盘|复测", "career.interview", "语音面试与复盘", "/career"),
     (r"BOSS|打招呼|投递进度|回复草稿", SKILLS["boss"], "BOSS 与进度", "/career#boss"),
     (r"求职资料|个人总结|项目经历|资料库|自我介绍", SKILLS["profile"], "求职资料库", "/career#profile"),

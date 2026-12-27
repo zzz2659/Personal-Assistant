@@ -26,10 +26,12 @@ class Catalog:
                     meta = {}
                     for line in header.splitlines()[1:]:
                         key, _, value = line.partition(":")
-                        if key in ("name", "description"):
+                        if key in ("name", "description", "enabled"):
                             if key in meta:
                                 raise ValueError
                             meta[key] = value.strip().strip("'\"")
+                    if meta.get("enabled", "true").lower() == "false":
+                        continue
                     name = meta.get("name", "")
                     if (
                         not re.fullmatch(domain + r"-[a-z0-9]+(?:-[a-z0-9]+)*", name)

@@ -47,7 +47,7 @@ def clean_link(link):
         return None
 
 
-def filtered(hits, kind, host, company):
+def internship_hits(hits, host):
     seen = set()
     output = []
     for item in hits:
@@ -61,16 +61,9 @@ def filtered(hits, kind, host, company):
         text = title + " " + snippet
         if not title:
             continue
-        if kind == "internships":
-            if not official or not re.search(r"实习|intern\b|internship|校招|校园招聘", text, re.I):
-                continue
-            label = "官网实习线索" if re.search(r"实习|intern\b|internship", title, re.I) else "招聘入口"
-        else:
-            if not re.search(r"面试|面经|一面|二面|笔试|interview|招聘流程", text, re.I):
-                continue
-            if not official and company.casefold() not in text.casefold():
-                continue
-            label = "官网线索" if official else "公开资料 · 待核实"
+        if not official or not re.search(r"实习|intern\b|internship|校招|校园招聘", text, re.I):
+            continue
+        label = "官网实习线索" if re.search(r"实习|intern\b|internship", title, re.I) else "招聘入口"
         ids = [
             (k.lower(), v)
             for k, v in parse_qsl(urlsplit(url).query)
@@ -203,7 +196,7 @@ class PublicSearch:
     async def invoke(self, body):
         kind = body.get("kind")
         if (
-            kind not in ("internships", "research", "bossIndex", "careerSite")
+            kind not in ("internships", "bossIndex", "careerSite")
             or body.get("consent") is not True
         ):
             raise Failure("forbidden")
@@ -216,11 +209,6 @@ class PublicSearch:
             raise Failure("portal")
         if self.lock.locked():
             raise Failure("busy")
-        terms = (
-            [f"site:{host} {term} 实习生", company + "实习生招聘"]
-            if kind == "internships"
-            else [company + term + "面经", company + "面试流程", f"{company} {term} 面试题"]
-        )
         if kind == "bossIndex":
             if term not in DIRECTIONS and term != "全部方向":
                 raise Failure("query")
@@ -228,6 +216,8 @@ class PublicSearch:
             terms = ["site:zhipin.com " + ("医学影像" if t == "医疗影像" else t) + " 实习生" for t in choices]
         elif kind == "careerSite":
             terms = [company + " 校园招聘 官网"]
+        else:
+            terms = [f"site:{host} {term} 实习生", company + "实习生招聘"]
         async with self.lock:
             try:
                 async with asyncio.timeout(14):
@@ -259,6 +249,6 @@ class PublicSearch:
         rows = (
             recruiter_hits(hits, kind, company, "")
             if kind == "careerSite"
-            else filtered(hits, kind, host, company)
+            else internship_hits(hits, host)
         )
         return dict(rows=rows, partial=len(good) < len(sources), date=date.today().isoformat())

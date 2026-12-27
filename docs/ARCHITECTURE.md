@@ -46,6 +46,8 @@ Edge 电脑网页   web/
 
 聊天首页和求职页共用 [shell.css](../web/shell.css) 的侧栏与主题样式。求职工具由 [career-tools.js](../web/career-tools.js) 在主内容区切换，练习区域在当前页面内保留。对外操作的确认弹窗独立于导航。
 
+技能目录扫描时跳过元数据标记为 `enabled: false` 的技能。UI-04 停用求职面经技能，同时移除其专用路由、检索类型与模型调用入口。独立科研助手仍使用原有的科研技能。
+
 **指令到执行**。普通聊天沿用会话服务。`agent.plan` 先识别明确指令，不确定时可预览并确认 `agent.classify`。分类只建议去向。专属助手经 `agent.delegate` 预览后执行。[技能目录](../assistant/adapters/documents/catalog.py) 按需扫描 `skills/{career,research}/<目录>/SKILL.md`，仅加载提示正文。工具另由服务端注册与授权。通用聊天、开发文档 Skill 和 GitHub 同步各有独立入口。
 
 **岗位到面试或投递**。[调度器](../assistant/application/tasks.py) 执行 [refresh 或 shortlist](../assistant/modules/career/workflows.py)。前者查询官网，后者读本机记录。先取岗位并筛选，再按配置处理资料与面试重点。默认并发上限为 2，官网检索同时最多 1 项。单次任务最多依赖 10 个单次任务。后台流程没有填写或投递权限。

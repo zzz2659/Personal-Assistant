@@ -1,5 +1,6 @@
 ---
 name: career-interview-research
+enabled: false
 description: 查询目标公司的公开面试流程、岗位面经、候选人回忆题及轮次差异，结合已选 JD 和经历定制面试计划。适用于面试前准备，不代替逐题面试或作答复盘。
 ---
 

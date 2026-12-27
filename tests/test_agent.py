@@ -31,13 +31,15 @@ class Agent(unittest.IsolatedAsyncioTestCase):
             ("登录公司官网", "career-accounts"),
             ("来一场语音面试", "career.interview"),
             ("帮我打招呼", "career-boss"),
-            ("面试流程", "career-interview-research"),
             ("我的求职资料", "career-profile"),
             ("提交申请", "career.apply"),
         ):
             self.assertEqual((await self.action("agent.plan", text=text))["skill"], skill)
-        for text in ("不要查找实习", "讲个笑话", "/聊天 开始模拟面试"):
+        for text in ("不要查找实习", "讲个笑话", "/聊天 开始模拟面试", "面试流程", "面经与面试计划"):
             self.assertIsNone(await self.action("agent.plan", text=text))
+        skills = (await self.action("agent.catalog"))["skills"]
+        self.assertNotIn("career-interview-research", {item["name"] for item in skills})
+        self.assertIn("research-reader", {item["name"] for item in skills})
         b = dict(kind="方向", op="save", text="后端")
         await self.action("agent.memory", 403, **b)
         row = (await self.action("agent.memory", confirmed=True, **b))["rows"][0]
