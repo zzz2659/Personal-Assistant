@@ -38,7 +38,7 @@ class CareerStore:
                 dict(row)
                 for row in db.execute(
                     """
-                SELECT s.id,s.job,s.resume,s.phase,s.updated,j.name AS title,r.name AS label
+                SELECT s.id,s.job,s.resume,s.phase,s.updated,json_extract(s.data,'$.job_id') AS job_id,j.name AS title,r.name AS label
                 FROM sessions s JOIN materials j ON j.id=s.job JOIN materials r ON r.id=s.resume
                 ORDER BY s.updated DESC,s.id DESC"""
                 )

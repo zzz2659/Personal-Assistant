@@ -14,6 +14,7 @@ GRANTS = frozenset(
         "documents.write",
         "career.compare",
         "career.local",
+        "agent.local",
         "career.accounts",
         "career.search",
         "career.apply",
@@ -77,7 +78,17 @@ def _number(request, key, default=None, maximum=2**63 - 1):
 
 
 def create_app(
-    assets, host, chat, bridge, actions, *, applications=None, deepseek=None, providers=None
+    assets,
+    host,
+    chat,
+    bridge,
+    actions,
+    *,
+    applications=None,
+    scheduler=None,
+    voice=None,
+    deepseek=None,
+    providers=None,
 ):
     @web.middleware
     async def guard(r, handler):
@@ -108,6 +119,11 @@ def create_app(
                 "/providers.js": "providers.js",
                 "/career": "career.html",
                 "/career-profile.js": "career-profile.js",
+                "/agent.js": "agent.js",
+                "/agent.css": "agent.css",
+                "/voice.js": "voice.js",
+                "/mic.js": "mic.js",
+                "/voice.css": "voice.css",
                 "/career-apply.js": "career-apply.js",
                 "/career-tools.js": "career-tools.js",
                 "/career.js": "career.js",
@@ -191,6 +207,18 @@ def create_app(
             raise Failure("invalid")
         return web.json_response(await asyncio.to_thread(extract, body))
 
+    async def interview_voice(r):
+        if not voice or "career.local" not in GRANTS:
+            raise Failure("forbidden")
+        limit = 6 * 1024 * 1024
+        if r.content_length is None or r.content_length > limit:
+            raise Failure("large")
+        try:
+            body = await r.clone(client_max_size=limit).json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        return web.json_response(await voice.invoke(body))
+
     async def application_resume(r):
         if "career.apply" not in GRANTS or not applications:
             raise Failure("forbidden")
@@ -229,6 +257,9 @@ def create_app(
         chat.store.close()
 
     app = web.Application(middlewares=[guard], client_max_size=65536)
+    if scheduler:
+        app.on_startup.append(scheduler.start)
+        app.on_shutdown.append(scheduler.stop)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)
     if providers is not None:
@@ -236,11 +267,17 @@ def create_app(
         app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
     if deepseek is not None:
         app.router.add_post("/v1/deepseek", configure_deepseek)
+    app.router.add_post("/v1/career/voice", interview_voice)
     app.router.add_post("/v1/career/resume", application_resume)
     app.router.add_post("/v1/career/import", import_material)
     for path in (
         "/career",
         "/career-profile.js",
+        "/agent.js",
+        "/agent.css",
+        "/voice.js",
+        "/mic.js",
+        "/voice.css",
         "/career-apply.js",
         "/career-tools.js",
         "/career.js",

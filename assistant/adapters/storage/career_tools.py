@@ -304,7 +304,16 @@ class Board(Records):
         super().__init__(folder, "career-applications")
 
     async def invoke(self, body):
+        from assistant.domains.career.applications import job_id, job_site
+
         rows = self.read()
+        for r in rows:
+            if "job_id" not in r:
+                try:
+                    if job_site(r["note"]) == r["company"]:
+                        r["job_id"] = job_id(r["note"])
+                except Failure:
+                    pass
         op = body.get("op")
         if op == "save":
             role = string(body.get("role"), 100)
@@ -313,14 +322,25 @@ class Board(Records):
             note = body.get("note", "")
             if stage not in STAGES or not isinstance(note, str) or len(note) > 240:
                 raise Failure("invalid")
+            previous = next((r for r in rows if r["id"] == body.get("id")), {})
+            key = previous.get("job_id")
+            if body.get("job_id"):
+                if job_site(note) != company or job_id(note) != body["job_id"]:
+                    raise Failure("invalid")
+                key = body["job_id"]
+            if key and previous and (company != previous["company"] or role != previous["role"]):
+                raise Failure("linked")
             if any(
                 r["id"] != body.get("id")
+                and (not key or not r.get("job_id") or key == r["job_id"])
                 and (r["company"].casefold(), r["role"].casefold())
                 == (company.casefold(), role.casefold())
                 for r in rows
             ):
                 raise Failure("duplicate")
-            self.change(rows, body, dict(company=company, role=role, stage=stage, note=note))
+            self.change(
+                rows, body, dict(company=company, role=role, stage=stage, note=note, job_id=key)
+            )
         elif op == "remove":
             if body.get("confirmed") is not True:
                 raise Failure("forbidden")

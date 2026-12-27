@@ -3,6 +3,7 @@ import base64
 import unittest
 from unittest.mock import patch, AsyncMock
 from assistant.application.apply import Applications
+from assistant.adapters.application_services import DesktopApplications
 from assistant.domains.career.applications import detail, parse_resume, match_job, job_site
 from assistant.contracts.ports import Failure
 from tests import test_desktop as desktop
@@ -61,7 +62,9 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await self.call(
             "/v1/career/resume", dict(filename="test.pdf", data="AAAA", confirmed=True), 422
         )
-        with patch("assistant.application.apply.extract", return_value={"text": EXAMPLE}):
+        with patch(
+            "assistant.adapters.application_services.extract", return_value={"text": EXAMPLE}
+        ):
             await self.call(
                 "/v1/career/resume", dict(filename="test.pdf", data="AAAA", confirmed=True)
             )
@@ -71,7 +74,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
         await api("save", 409, fields=profile["fields"], revision="old")
         await api("search", 400, url="https://example.org/fake")
         with patch(
-            "assistant.application.apply.discover",
+            "assistant.adapters.application_services.discover",
             AsyncMock(return_value=([detail(URL, PAGE)] * 2, [])),
         ):
             rows = (await api("search"))["result"]["rows"]
@@ -83,7 +86,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
     async def test_edge_approval(self):
         from playwright.async_api import async_playwright
 
-        app = Applications(self.folder)
+        app = Applications(DesktopApplications(self.folder))
         job = detail(URL, PAGE)
         app.jobs.write([job])
         fields, skills = parse_resume(EXAMPLE)

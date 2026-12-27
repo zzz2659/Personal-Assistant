@@ -210,7 +210,12 @@ async function applicationPanel({
           card.append(el('p', '简历交集  ' + job.skills.join(' · '), 'apply-skills'));
         if (job.conditions.length) card.append(el('p', job.conditions.join('\n'), 'apply-conditions'));
         if (job.state || job.issues.length) card.append(el('b', job.state || job.issues.join(' · ')));
-        const menu = buttons(link('官网详情 ↗', job.url));
+        const menu = buttons(
+          link('官网详情 ↗', job.url),
+          link('语音模拟面试 ↗', '/career#practice-' + job.job_id),
+        );
+        for (const s of (lib?.sessions || []).filter((x) => x.job_id === job.job_id))
+          menu.append(link('练习 #' + s.id, '/career#' + s.id));
         if (group === '可准备' && profile.filename) {
           const choices = data.accounts.filter((r) => r.site === job.company);
           const account = select(

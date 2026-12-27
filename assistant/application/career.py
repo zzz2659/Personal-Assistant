@@ -22,7 +22,8 @@ def view(item):
 
 
 class Career:
-    def __init__(self, store, chat, redact, write):
+    def __init__(self, store, chat, redact, write, opening=None):
+        self.opening = opening
         self.store, self.chat, self.redact, self.write = store, chat, redact, write
         self.pending = set()
 
@@ -68,6 +69,13 @@ class Career:
             body.get("round"),
             body.get("minutes"),
         )
+        if "job_id" in body:
+            source = self.opening(body["job_id"])
+            if job["text"] != self.redact(source["text"].strip()) or job["name"] != self.redact(
+                source["title"].strip()
+            ):
+                raise Failure("conflict")
+            data.update(job_id=source["job_id"], company=source["company"])
         return view(self.store.create(resume, job, data))
 
     async def step(self, body):

@@ -10,6 +10,13 @@ from assistant.application.career_skills import CareerSkills, SKILLS
 from assistant.adapters.storage.career import CareerStore
 from assistant.application.career import Career
 from assistant.application.apply import Applications
+from assistant.adapters.voice import Voice
+from assistant.adapters.application_services import DesktopApplications
+from assistant.adapters.storage.career_tools import Records
+from assistant.application.agent import MainAgent
+from assistant.application.workflows import CareerWorkflow
+from assistant.application.memory import Memory
+from assistant.application.tasks import Scheduler
 from assistant.adapters.github import GitHubSync
 from assistant.adapters.hermes.runtime import HermesModel
 from assistant.adapters.deepseek.provider import DeepSeek
@@ -98,11 +105,13 @@ def build(
             ("resume_version", "job_version", "items"),
         )
     )
+    applications = Applications(DesktopApplications(folder))
     career = Career(
         CareerStore(folder),
         chat,
         redact,
         lambda sid, text: write_report(folder / "career-reports", sid, text),
+        opening=applications.opening,
     )
     version = ("id", "rev")
     material = ("resume", "job", "label", "title")
@@ -111,8 +120,12 @@ def build(
         ("library", (), ("materials", "sessions", "models", "default")),
         ("session", ("id",), ("session",)),
         ("sanitize", material, material),
-        ("match", ("resume", "job", "confirmed", "mode", "round", "minutes"), ("session",)),
-        ("step", (*version, "op", "answer", "index"), ("session",)),
+        (
+            "match",
+            ("resume", "job", "confirmed", "mode", "round", "minutes", "job_id"),
+            ("session",),
+        ),
+        ("step", (*version, "op", "answer", "index", "spoken"), ("session",)),
         ("preview", coach, ("model", "text", "ticket")),
         ("coach", (*coach, "ticket", "consent"), ("session",)),
         ("export", version, ("path",)),
@@ -120,24 +133,24 @@ def build(
         actions.add(
             Action("career." + name, "career.local", getattr(career, name), inputs, outputs)
         )
-    applications = Applications(folder)
     actions.add(
         Action(
             "career.apply",
             "career.apply",
             applications.invoke,
-            ("op", "url", "term", "fields", "revision", "ticket", "confirmed", "account"),
+            ("op", "url", "term", "fields", "revision", "ticket", "confirmed", "account", "job_id"),
             ("result",),
         )
     )
     tools = CareerSkills(chat, redact)
+    library = ProfileLibrary(folder, applications.profile)
     ai = ("skill", "text", "model")
     entry = ("op", "id", "revision", "confirmed")
     for name, permission, handler, inputs, outputs in (
         (
             "profile",
             "career.local",
-            ProfileLibrary(folder, applications.profile).invoke,
+            library.invoke,
             (*entry, "baseline", "group", "title", "text", "source"),
             ("result",),
         ),
@@ -167,6 +180,17 @@ def build(
         ("skillRun", "career.local", tools.invoke, (*ai, "ticket", "consent"), ("text",)),
     ):
         actions.add(Action("career." + name, permission, handler, inputs, outputs))
+    memory = Memory(Records(folder, "personal-memory"))
+    agent = MainAgent(memory)
+    scheduler = Scheduler(
+        Records(folder, "assistant-tasks"), CareerWorkflow(applications, library, tools)
+    )
+    for name, handler, inputs in (
+        ("plan", agent.plan, ("text",)),
+        ("memory", memory.invoke, (*entry, "kind", "text")),
+        ("tasks", scheduler.invoke, (*entry, "name", "term", "due", "repeat")),
+    ):
+        actions.add(Action("agent." + name, "agent.local", handler, inputs, ("result",)))
     return create_app(
         ROOT / "web",
         host,
@@ -174,6 +198,8 @@ def build(
         bridge,
         actions,
         applications=applications,
+        scheduler=scheduler,
+        voice=Voice(ROOT, career),
         deepseek=deepseek,
         providers=providers,
     )

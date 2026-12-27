@@ -6,15 +6,9 @@ from assistant.contracts.ports import Failure
 from assistant.domains.career.applications import SITES, TOPICS, detail, job_site
 from assistant.adapters.career_edge import edge_path
 
-# Public examples are rechecked like newly discovered links. No assumed availability.
-STARTERS = [
-    "https://hr-jobs.sensetime.com/edu/position/7712303389984655643/detail",
-    "https://hr-jobs.sensetime.com/edu/position/7660821365331855642/detail",
-    "https://hr-jobs.sensetime.com/edu/position/7660849769309161754/detail",
-    "https://jobs.bytedance.com/campus/position/7723148670869096709/detail",
-    "https://united-imaging.zhiye.com/intern/detail?jobAdId=10e1e00c-f6d9-4716-a8f7-d36c22ade543",
-]
-TECH = re.compile(r"开发|算法|视觉|图像|多模态|三维|3D|AI|后端|大模型|空间智能|重建|Agent|研发|影像", re.I)
+from assistant.adapters.recruiting import ADAPTERS
+
+STARTERS = [url for adapter in ADAPTERS.values() for url in adapter.seeds]
 
 
 async def listing(browser, name, term):
@@ -26,52 +20,13 @@ async def listing(browser, name, term):
         await page.goto(base, wait_until="domcontentloaded", timeout=14000)
         if urlsplit(page.url).hostname != urlsplit(base).hostname:
             return []
-        if name == "联影医疗":
-            await page.get_by_text(re.compile(r"\(J\d+\)")).first.wait_for()
-            titles = [
-                l
-                for l in (await page.locator("body").inner_text()).splitlines()
-                if re.search(r"\(J\d+\)", l) and TECH.search(l)
-            ]
-            urls = []
-            for title in list(dict.fromkeys(titles))[:4]:
-                try:
-                    async with page.expect_popup(timeout=4500) as result:
-                        await page.get_by_text(title, exact=True).first.click(timeout=3000)
-                    tab = await result.value
-                    await tab.wait_for_url("**/intern/detail?jobAdId=*", timeout=3500)
-                    if job_site(tab.url) == name:
-                        urls.append(tab.url)
-                    await tab.close()
-                except Exception:
-                    continue
-            return urls
-        box = page.locator('input[placeholder="搜索职位"]:visible').first
-        await box.fill(term)
-        await box.press("Enter")
-        await page.wait_for_url("**/*keywords=*", timeout=5000)
-        await page.wait_for_timeout(1400)
-        links = page.locator('a[href*="/detail"]')
-        await links.first.wait_for(timeout=4500)
-        cards = await links.evaluate_all("els => els.slice(0,20).map(e=>[e.href,e.innerText])")
-        urls = []
-        for url, text in cards:
-            try:
-                if (
-                    "实习" in text
-                    and not re.search(r"运营|产品经理|市场|策划", text.split("\n")[0])
-                    and TECH.search(text.split("\n")[0])
-                    and job_site(url) == name
-                ):
-                    urls.append(url)
-            except Failure:
-                continue
-        return urls[:4]
+        return await ADAPTERS[name].listing(page, term)
     finally:
         await context.close()
 
 
 async def read_detail(browser, url):
+    job_site(url)
     async with asyncio.timeout(22):
         page = await browser.new_page(locale="zh-CN")
         try:
@@ -101,16 +56,9 @@ async def discover(term, manual=""):
             warnings = []
             urls = [manual] if manual else []
             if not manual:
-                sources = ["商汤科技", "字节跳动"]
-                if term in ("综合推荐", "AI", "医疗影像", "算法"):
-                    sources.append("联影医疗")
-                keywords = {"商汤科技": "多模态", "字节跳动": "后端开发实习生"}
+                sources = [a.name for a in ADAPTERS.values() if not a.topics or term in a.topics]
                 batches = await asyncio.gather(
-                    *(
-                        listing(browser, name, keywords.get(name, "") if term == "综合推荐" else term)
-                        for name in sources
-                    ),
-                    return_exceptions=True
+                    *(listing(browser, name, term) for name in sources), return_exceptions=True
                 )
                 for name, batch in zip(sources, batches):
                     if isinstance(batch, list) and batch:

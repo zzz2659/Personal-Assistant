@@ -102,7 +102,7 @@ async function run(fn) {
   }
 }
 async function api(action, input = {}) {
-  const file = ['import', 'resume'].includes(action);
+  const file = ['import', 'resume', 'voice'].includes(action);
   let r;
   try {
     r = await fetch(file ? '/v1/career/' + action : '/v1/invoke', {
@@ -179,13 +179,18 @@ async function library() {
   }
   navigation();
 }
+let opening = null;
 function reset(copy) {
+  window.endInterviewVoice?.();
+  opening = null;
   current = null;
   steps(0);
   $('setup').hidden = false;
   $('stage').hidden = true;
   $('materials').reset();
   if (copy) {
+    if (copy.data.job_id)
+      opening = { job_id: copy.data.job_id, text: copy.job.text, title: copy.job.name };
     for (const k of ['job', 'resume']) {
       $(k + 's').value = copy[k].id;
       selectVersion(k);
@@ -282,6 +287,9 @@ $('materials').onsubmit = (e) => {
     for (const [k, node] of Object.entries(fields)) $(k).value = node.value;
     counts();
     const { session } = await api('match', {
+      ...(opening && opening.title === $('title').value && opening.text === $('job').value
+        ? { job_id: opening.job_id }
+        : {}),
       job: { name: $('title').value, text: $('job').value },
       resume: { name: $('label').value, text: $('resume').value },
       round: $('round').value,
@@ -386,6 +394,7 @@ async function openSession(id) {
   await show(session);
 }
 async function show(s, top = true) {
+  window.endInterviewVoice?.();
   current = s;
   history.replaceState(null, '', '#' + s.id);
   $('setup').hidden = true;
@@ -404,6 +413,7 @@ async function show(s, top = true) {
       box(
         '',
         el('h1', s.job.name),
+        ...(d.job_id ? [el('small', d.company + ' · ' + d.job_id)] : []),
         el(
           'p',
           '#' +
@@ -430,7 +440,10 @@ async function show(s, top = true) {
       box(
         'panel',
         el('h2', '面试计划 · 3 道主问题 + 1 次追问'),
-        el('p', '项目经历 → 针对首答追问 → 方案取舍 → 岗位验证。按岗位与简历自拟，未检索公司真题。'),
+        el(
+          'p',
+          '电脑朗读，麦克风作答。可选连续对话，默认校对后提交。项目经历 → 针对首答追问 → 方案取舍 → 岗位验证。按岗位与简历自拟，未检索公司真题。',
+        ),
       ),
       box(
         'row',
@@ -474,6 +487,7 @@ async function show(s, top = true) {
       );
       d.turns.forEach((t, i) => stage.append(review(t, i)));
     } else if (paused) {
+      window.stopVoiceAutomation();
       stage.append(
         box('panel', el('h2', '已暂停 · 已答 ' + num + ' 题'), el('p', '已提交的回答保存在本机。')),
         btn('继续面试', () => step('resume'), 'solid'),
@@ -484,10 +498,12 @@ async function show(s, top = true) {
         answer = el('textarea');
       answer.id = 'answer';
       answer.maxLength = 4000;
-      answer.placeholder = '在这里输入你的回答…';
+      answer.placeholder = '语音转写会显示在这里，可校对或手动补充…';
+      answer.setAttribute('aria-label', '回答转写');
       answer.value = drafts.get(key) || '';
       answer.oninput = () => drafts.set(key, answer.value);
       const card = el('article');
+      const voice = window.interviewVoice(answer, { ...version(), index: num });
       card.append(
         box(
           'row',
@@ -496,13 +512,17 @@ async function show(s, top = true) {
         ),
         el('h2', t.text, 'question'),
         details('题目依据', el('p', t.source)),
+        voice.panel,
         answer,
         box(
           'row',
           box(
             'row',
             picker(),
-            btn('模型重新出题', () => coach('ask', num)),
+            btn('模型重新出题', () => {
+              window.pauseInterviewVoice?.();
+              return coach('ask', num);
+            }),
           ),
           box(
             'row',
@@ -510,8 +530,9 @@ async function show(s, top = true) {
             btn(
               '提交回答',
               async () => {
-                if (!answer.value.trim()) throw Error('请先输入回答。');
-                await step('answer', { index: num, answer: answer.value });
+                if (voice.busy()) throw Error('请先结束录音并等待转写。');
+                if (!answer.value.trim()) throw Error('请先录音回答。');
+                await step('answer', { index: num, answer: answer.value, spoken: voice.spoken() });
                 drafts.delete(key);
               },
               'solid',
@@ -519,12 +540,15 @@ async function show(s, top = true) {
           ),
         ),
       );
+      card.querySelector('button.solid:not(.speech-panel button)').dataset.submitAnswer = 'true';
       stage.append(card);
+      voice.start();
       if (num && d.mode === 'practice') stage.append(feedback(d.turns[num - 1]));
       stage.append(
         box(
           'actions',
           btn('提前结束', async () => {
+            window.pauseInterviewVoice?.();
             if (
               await confirmView(
                 '结束这场练习？',
@@ -563,6 +587,34 @@ run(async () => {
   await library();
   counts();
   steps(0);
+  if (location.hash.startsWith('#practice-')) {
+    const [uid, ...refs] = location.hash.slice(10).split('/');
+    const { result } = await api('apply', { op: 'practice', job_id: uid });
+    const values = await api('sanitize', {
+      job: result.text,
+      title: result.title,
+      resume: '-',
+      label: '-',
+    });
+    opening = { job_id: uid, text: values.job, title: values.title };
+    $('job').value = opening.text;
+    $('title').value = opening.title;
+    if (refs.length) {
+      const { result: profile } = await api('profile', { op: 'list' });
+      const picks = profile.rows
+        .filter(
+          (r) =>
+            refs.includes(r.id) && !r.stale && ['项目经历', '专业技能', '科研成果'].includes(r.group),
+        )
+        .slice(0, 2);
+      if (picks.length) {
+        $('label').value = '资料库 · ' + result.company;
+        $('resume').value = picks.map((x) => x.text).join('\n');
+      }
+    }
+    counts();
+    tell(result.company + ' · 岗位已带入，请核对简历。修改岗位名称或正文会另建独立练习。', true);
+  }
   const id = Number(location.hash.slice(1));
   if (Number.isSafeInteger(id) && id > 0) await openSession(id);
 });

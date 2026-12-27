@@ -43,13 +43,20 @@ FIELDS = ("姓名", "手机", "邮箱", "学校", "专业", "学历", "毕业时
 def job_site(url):
     for company, base in SITES.items():
         pattern = (
-            re.escape(base.removesuffix("jobs")) + r"detail\?jobAdId=[0-9a-fA-F-]{36}"
+            re.escape(base.removesuffix("jobs"))
+            + r"detail\?jobAdId=[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
             if company == "联影医疗"
             else re.escape(base) + r"/\d{14,22}/detail"
         )
         if isinstance(url, str) and re.fullmatch(pattern, url):
             return company
     raise Failure("joburl")
+
+
+def job_id(url):
+    company = job_site(url)
+    code = url.rsplit("=", 1)[1].lower() if company == "联影医疗" else url.split("/")[-2]
+    return {"商汤科技": "sense", "字节跳动": "byte", "联影医疗": "united"}[company] + "-" + code
 
 
 def parse_resume(text):
@@ -121,6 +128,7 @@ def detail(url, text):
     ) and not re.search(r"岗位已关闭|职位已关闭|职位已下线|已停止招聘|已结束招聘|已过期|已截止|停止投递", text)
     return dict(
         company=company,
+        job_id=job_id(url),
         title=title,
         info=info,
         url=url,

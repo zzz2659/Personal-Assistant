@@ -552,6 +552,7 @@
           'portal-row',
           box('', el('b', r.company + ' · ' + r.role), el('p', r.stage + '  ' + r.note)),
           buttons(
+            ...(r.job_id ? [link('语音练习 ↗', '/career#practice-' + r.job_id)] : []),
             action('更新', () => {
               edit = r;
               company.value = r.company;
@@ -833,6 +834,7 @@
   }
   async function open(kind, companies = false) {
     if (pending) return;
+    window.pauseInterviewVoice?.();
     tab = kind;
     $('toolsTitle').textContent = titles[kind];
     body.replaceChildren();

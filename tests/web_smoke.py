@@ -19,7 +19,7 @@ holds = []
 
 def route(r):
     path = r.request.url.split("9144/")[-1]
-    if path in ("", "app.js", "providers.js", "github.js", "style.css"):
+    if path in ("", "app.js", "providers.js", "github.js", "agent.js", "agent.css", "style.css"):
         return r.fulfill(path=web / (path or "index.html"))
     if path == "v1/providers":
         return r.fulfill(
@@ -50,6 +50,8 @@ def route(r):
         return r.fulfill(json=provider)
     if path == "v1/invoke":
         req = r.request.post_data_json
+        if req["action"] == "agent.plan":
+            return r.fulfill(json={"result": None})
         assert req["action"] == "github.sync"
         data = req["input"]
         result = dict(

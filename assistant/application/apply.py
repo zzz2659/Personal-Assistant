@@ -4,15 +4,12 @@ import base64
 import re
 import time
 from uuid import uuid4
-from assistant.adapters.application_window import Window
-from assistant.adapters.documents.career import extract
-from assistant.adapters.internships import discover
-from assistant.adapters.storage.career_tools import Records, Accounts, Board
 from assistant.domains.career.applications import (
     FIELDS,
     TOPICS,
     SITES,
     job_site,
+    job_id,
     match_job,
     parse_resume,
 )
@@ -21,14 +18,10 @@ from assistant.domains.career.portals import VERIFIED
 
 
 class Applications:
-    def __init__(self, folder):
-        self.folder = folder
-        self.resume = Records(folder, "career-apply-resume")
-        self.jobs = Records(folder, "career-openings")
-        self.history = Records(folder, "career-sent")
-        self.accounts = Accounts(folder)
-        self.board = Board(folder)
-        self.window = Window()
+    def __init__(self, services):
+        self.services = services
+        self.resume, self.jobs, self.history = services.resume, services.jobs, services.history
+        self.accounts, self.board, self.window = services.accounts, services.board, services.window
         self.active = None
         self.ticket = None
         self.lock = asyncio.Lock()
@@ -51,7 +44,7 @@ class Applications:
             raise Failure("document")
         async with self.lock:
             pdf = dict(format="pdf", data=data["data"])
-            result = await asyncio.to_thread(extract, pdf, private=True)
+            result = await asyncio.to_thread(self.services.parse, pdf)
             fields, skills = parse_resume(result["text"])
             self.resume.write(
                 [
@@ -66,13 +59,25 @@ class Applications:
             )
         return {"ok": True}
 
+    def opening(self, uid):
+        for job in self.jobs.read():
+            if job_id(job["url"]) == uid:
+                return dict(
+                    job_id=uid,
+                    title=job["title"][:80],
+                    text=job["description"],
+                    company=job["company"],
+                )
+        raise Failure("missing")
+
     def display(self):
         profile = self.profile()
         rows = []
-        history = {r["url"]: r["state"] for r in self.history.read()}
+        history = {job_id(r["url"]): r["state"] for r in self.history.read()}
         for job in self.jobs.read():
             row = match_job(job, profile)
-            row["state"] = history.get(job["url"], "")
+            row["job_id"] = job_id(job["url"])
+            row["state"] = history.get(row["job_id"], "")
             rows.append(row)
         rows.sort(key=lambda r: (bool(r["state"]), bool(r["issues"]), -r["score"]))
         accounts = [
@@ -100,19 +105,23 @@ class Applications:
                 if self.search_lock.locked() or self.lock.locked() or self.active:
                     raise Failure("busy")
                 async with self.search_lock:
-                    rows, warnings = await discover(body.get("term", "综合推荐"), body.get("url", ""))
+                    rows, warnings = await self.services.search(
+                        body.get("term", "综合推荐"), body.get("url", "")
+                    )
                     if self.active:
                         raise Failure("busy")
                     old = self.jobs.read()
-                    new = {r["url"]: r for r in rows}
-                    saved = list(new.values())
-                    for r in old:
-                        if r["url"] not in new:
-                            if body.get("term", "综合推荐") == "综合推荐" and not body.get("url"):
-                                r["active"] = False
-                            saved.append(r)
-                    self.jobs.write(saved[:100])
-                    return dict(result=dict(self.display(), found=len(new), warnings=warnings))
+                    new = {job_id(r["url"]): r for r in rows}
+                    saved = {job_id(r["url"]): r for r in old}
+                    # A missing search result does not establish that a position closed.
+                    merged = {**new, **{k: v for k, v in saved.items() if k not in new}}
+                    if new:
+                        self.jobs.write([dict(v, job_id=k) for k, v in merged.items()])
+                    return dict(
+                        result=dict(
+                            self.display(), found=len(new), verified=list(new), warnings=warnings
+                        )
+                    )
             if self.lock.locked():
                 raise Failure("busy")
             async with self.lock:
@@ -123,6 +132,8 @@ class Applications:
             raise Failure("applyerror") from None
 
     async def handle(self, b, op):
+        if op == "practice":
+            return self.opening(b.get("job_id"))
         if op == "list":
             return self.display()
         if op == "close":
@@ -155,7 +166,7 @@ class Applications:
         job = next((r for r in self.jobs.read() if r["url"] == url), None)
         if not job or job["company"] != site or match_job(job, profile)["issues"]:
             raise Failure("jobpage")
-        if any(r["url"] == url for r in self.history.read()):
+        if any(job_id(r["url"]) == job_id(url) for r in self.history.read()):
             raise Failure("sent")
         if op == "start":
             if self.active or self.search_lock.locked():
@@ -178,7 +189,7 @@ class Applications:
                     revision=uuid4().hex,
                 )
                 self.accounts.write([selected, *accounts])
-            await self.window.start(self.folder, selected["id"], job)
+            await self.services.launch(selected["id"], job)
             self.active = dict(
                 url=url,
                 account=selected["id"],
@@ -231,7 +242,14 @@ class Applications:
             raise Failure("form")
         # Persist the uncertain state BEFORE the click. A timeout or process exit must not trigger a retry.
         history = self.history.read()
-        record = dict(url=url, state="待核实", company=site, title=job["title"])
+        record = dict(
+            url=url,
+            job_id=job_id(url),
+            resume_revision=profile["revision"],
+            state="待核实",
+            company=site,
+            title=job["title"],
+        )
         self.history.write([record, *history])
         try:
             if await self.window.submit(job, snap):
@@ -240,7 +258,12 @@ class Applications:
                 try:
                     await self.board.invoke(
                         dict(
-                            op="save", company=site, role=job["title"][:100], stage="已投递", note=url
+                            op="save",
+                            job_id=job_id(url),
+                            company=site,
+                            role=job["title"][:100],
+                            stage="已投递",
+                            note=url,
                         )
                     )
                 except Failure:

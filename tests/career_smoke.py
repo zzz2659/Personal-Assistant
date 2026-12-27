@@ -12,7 +12,7 @@ def server(folder):
     from assistant.bootstrap import build
     from assistant.adapters.storage import career_tools
     from assistant.adapters import career_search
-    from assistant.application import apply as workflow
+    from assistant.adapters import application_services as workflow
     from assistant.domains.career.applications import detail
 
     async def openings(*args):

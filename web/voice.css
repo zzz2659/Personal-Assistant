@@ -1,0 +1,60 @@
+.speech-panel {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  margin: 18px 0 12px;
+  border: 1px solid #cedfd9;
+  border-radius: 18px;
+  background: linear-gradient(115deg, #f2faf7, #fafcfb);
+  color: #1f4a40;
+}
+.speech-panel .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.speech-panel > .row {
+  justify-content: space-between;
+}
+.speech-panel strong {
+  font:
+    600 18px ui-monospace,
+    monospace;
+}
+.speech-panel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.speech-panel input {
+  width: 16px;
+  height: 16px;
+  accent-color: #166954;
+}
+.speech-panel small {
+  font-size: 12px;
+  color: #52665e;
+}
+.speech-panel [role='status'] {
+  font-size: 14px;
+}
+.speech-signal {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #217960;
+  box-shadow: 0 0 0 4px #21796015;
+}
+.speech-panel[data-mode='record'] .speech-signal {
+  background: #cb452f;
+  box-shadow: 0 0 0 5px #cb452f1e;
+}
+.speech-panel[data-mode='record'] button.solid {
+  background: #a53628;
+  color: white;
+}
+#answer {
+  min-height: 92px;
+}

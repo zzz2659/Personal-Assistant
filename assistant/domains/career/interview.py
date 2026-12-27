@@ -1,4 +1,4 @@
-"""State transitions and evidence-based local prompts for text interviews."""
+"""State transitions and evidence-based local prompts for spoken and typed interviews."""
 import re
 from assistant.contracts.ports import Failure, integer, string
 from .evidence import lines, assess, SKILLS
@@ -36,7 +36,7 @@ def start(item):
     project = next(
         (x for x in lines(resume) if re.search("模拟|仿真|负责|实现|项目|开发", x)), lines(resume)[0]
     )
-    point = target["label"] if target["label"] in SKILLS else target["source"][:45]
+    point = target["label"] if target["label"] in SKILLS else item["job"]["name"][:45]
     gap = next((x for x in entries if x["status"] in ("不符合", "待确认")), target)
     context = f"岗位 · {target['source'][:140]}\n简历 · {project[:160]}"
     lead = {"技术面": "介绍关键实现", "项目面": "说明自己负责的模块", "综合面": "说明这段经历为何适合这个岗位"}[data["round"]]
@@ -107,6 +107,8 @@ def advance(item, body):
             raise Failure("conflict")
         turn = turns[index]
         turn["answer"] = answer = string(body.get("answer"), 4000)
+        if body.get("spoken") is True:
+            turn["spoken"] = True
         turn["feedback"] = feedback(turn)
         if index == 0 and len(turns) > 1:
             follow = turns[1]
@@ -135,6 +137,8 @@ def retest(item, index):
         mode=data["mode"],
         round=data["round"],
         minutes=5,
+        job_id=data.get("job_id"),
+        company=data.get("company"),
         items=data["items"],
         parent=dict(id=item["id"], index=index, answer=t["answer"], action=t["feedback"]["action"]),
         turns=[question("变式复测", t["variant"], t["source"], "换一个失败条件，重新说明你的判断依据和验证步骤。")],
@@ -156,6 +160,8 @@ def report(item):
         f"岗位版本 {item['job']['id']} · 简历版本 {item['resume']['id']}",
         quote(item["resume"]["name"]),
     ]
+    if data.get("job_id"):
+        parts.append(quote(data["company"] + " · " + data["job_id"]))
     if parent := data["parent"]:
         parts.extend(
             [
@@ -194,7 +200,7 @@ def report(item):
         f = t["feedback"]
         parts.extend(
             [
-                "原答",
+                "原答 · 语音转写（可校对）" if t.get("spoken") else "原答",
                 quote(t["answer"]),
                 "结构线索",
                 quote(f["evidence"]),

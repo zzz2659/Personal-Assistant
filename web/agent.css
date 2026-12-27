@@ -1,0 +1,83 @@
+dialog.agent {
+  width: min(630px, 94vw);
+  max-height: 84vh;
+  overflow: auto;
+  padding: 26px;
+  border: 1px solid #e5e6e8;
+  border-radius: 22px;
+  box-shadow: 0 18px 80px #0002;
+  background: #fff;
+  color: #242728;
+  line-height: 1.6;
+}
+.agent::backdrop {
+  background: #1722244f;
+  backdrop-filter: blur(3px);
+}
+.agent h2 {
+  margin: 0 auto 0 0;
+  font-size: 21px;
+}
+.agent .agent-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.agent button,
+.agent select,
+.agent input {
+  font: inherit;
+  font-size: 14px;
+  border-radius: 12px;
+  border: 1px solid #ddd;
+  color: #232526;
+  background: white;
+  padding: 8px 14px;
+}
+.agent button:hover {
+  background: #f1f4f3;
+}
+.agent .accent,
+.agent .accent:hover {
+  background: #192320;
+  color: white;
+}
+.agent p {
+  margin: 10px 0 16px;
+  color: #63686b;
+  font-size: 14px;
+}
+.agent .agent-status {
+  color: #a73324;
+}
+.agent article {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid #e5e7e6;
+  border-radius: 14px;
+  background: #f9faf9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent article .agent-row:last-child {
+  margin-bottom: 0;
+}
+.agent textarea {
+  width: 100%;
+  min-height: 95px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #dbdedd;
+  resize: vertical;
+  font: inherit;
+}
+.agent a {
+  color: #126652;
+  text-underline-offset: 4px;
+  font-weight: 500;
+}
+.agent [hidden] {
+  display: none;
+}

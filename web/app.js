@@ -293,8 +293,15 @@ $('compose').onsubmit=async e=>{
  if(!sending&&!choosing&&window.routeGitHub?.($('input').value.trim())){
   $('input').value='';controls();return
  }
+ const prompt=$('input').value.trim();
+ if(prompt&&!sending&&!choosing&&!prompt.startsWith('/聊天')&&prompt.length<=30000){
+  choosing=true;controls();
+  try{if(await window.routeAssistant(prompt)){if($('input').value.trim()===prompt)$('input').value='';return}}
+  catch(error){fail(error);return}finally{choosing=false;controls()}
+  if(prompt!==$('input').value.trim())return;
+ }
  if($('send').disabled||!await confirmContext()||sending||choosing)return;
- const text=$('input').value.trim();if(!text||sending)return;
+ const text=$('input').value.trim().replace(/^\/聊天\s*/, '');if(!text||sending)return;
  sending=true;generation++;$('input').value='';controls();$('input').focus();
  $('main').classList.remove('blank');const sent=bubble({role:'user',content:text});$('messages').append(sent);bottom();
  hint(display(model)+' 正在思考…');
