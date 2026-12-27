@@ -3,6 +3,9 @@ import os
 from pathlib import Path
 from assistant.adapters.codex import reader
 from assistant.adapters.documents.career import redact, write_report
+from assistant.adapters.storage.career_tools import Accounts, Board
+from assistant.adapters.career_search import PublicSearch
+from assistant.application.career_skills import CareerSkills, SKILLS
 from assistant.adapters.storage.career import CareerStore
 from assistant.application.career import Career
 from assistant.adapters.github import GitHubSync
@@ -43,6 +46,10 @@ def build(
     docs = documents or LocalDocuments(
         folder,
         {
+            **{
+                name: ROOT / "skills/career" / name / "SKILL.md"
+                for name in (*SKILLS.values(), "career-accounts")
+            },
             "career.interview": ROOT / "skills/career/interview/SKILL.md",
             "common.chat": ROOT / "skills/common/chat/SKILL.md",
             "github": ROOT / "hermes-agent/skills/software-development/github/SKILL.md",
@@ -111,6 +118,36 @@ def build(
         actions.add(
             Action("career." + name, "career.local", getattr(career, name), inputs, outputs)
         )
+    tools = CareerSkills(chat, redact)
+    ai = ("skill", "text", "model")
+    entry = ("op", "id", "revision", "confirmed")
+    for name, permission, handler, inputs, outputs in (
+        (
+            "accounts",
+            "career.accounts",
+            Accounts(folder).invoke,
+            (*entry, "url", "site", "alias", "identifier", "method"),
+            ("result",),
+        ),
+        (
+            "board",
+            "career.local",
+            Board(folder).invoke,
+            (*entry, "company", "role", "stage", "note"),
+            ("result",),
+        ),
+        (
+            "search",
+            "career.search",
+            PublicSearch(ROOT).invoke,
+            ("kind", "company", "site", "term", "consent"),
+            ("rows", "partial", "date"),
+        ),
+        ("screen", "career.local", tools.screen, ("job", "facts"), ("items",)),
+        ("skillPreview", "career.local", tools.preview, ai, ("text", "model", "ticket")),
+        ("skillRun", "career.local", tools.invoke, (*ai, "ticket", "consent"), ("text",)),
+    ):
+        actions.add(Action("career." + name, permission, handler, inputs, outputs))
     return create_app(
         ROOT / "web", host, chat, bridge, actions, deepseek=deepseek, providers=providers
     )

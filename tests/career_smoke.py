@@ -14,7 +14,10 @@ def server(folder):
 
     class Coach(FakeModel):
         async def complete(self, text, history, model, instruction):
-            assert not history and "面试" in instruction
+            assert not history
+            if "电脑端材料包" in instruction:
+                return "已按模拟资料生成测试建议"
+            assert "面试" in instruction
             return (
                 "如何避免库存扣减出现重复请求？"
                 if json.loads(text)["task"] == "ask"
@@ -54,6 +57,56 @@ def check(folder, url):
         page.goto(url + "/career")
         page.locator("#jobs option").first.wait_for(state="attached")
         snap("setup")
+        click("账号与登录")
+        official = page.get_by_role("link", name="登录 BOSS 直聘 ↗")
+        assert official.get_attribute("href") == "https://www.zhipin.com/web/user/"
+        assert "noopener" in official.get_attribute("rel")
+        page.context.route(
+            "https://www.zhipin.com/**",
+            lambda route: route.fulfill(body="<title>Mock login</title>"),
+        )
+        with page.expect_popup() as popup:
+            official.click()
+        popup.value.wait_for_load_state()
+        assert popup.value.url == "https://www.zhipin.com/web/user/"
+        popup.value.close()
+        snap("accounts")
+        click("＋ 添加账号")
+        page.get_by_label("账号别名", exact=True).fill("测试校招")
+        page.get_by_label("手机号或邮箱", exact=True).fill("138" + "00000000")
+        click("保存账号")
+        page.get_by_text("BOSS 直聘 · 测试校招", exact=True).wait_for()
+        assert "138" + "00000000" not in page.locator("#toolBody").inner_text()
+        click("编辑")
+        page.get_by_label("账号别名", exact=True).fill("实习示例")
+        click("保存账号")
+        page.get_by_text("BOSS 直聘 · 实习示例", exact=True).wait_for()
+        click("移除")
+        click("移除记录")
+        page.get_by_text("已保存到当前", exact=False).wait_for(state="hidden")
+        click("关闭工具")
+        click("BOSS 求职助手")
+        page.get_by_label("BOSS 岗位", exact=True).fill("每周出勤4天。Java 实习生")
+        page.get_by_label("个人事实", exact=True).fill("Java 项目，近期可到岗")
+        click("本机筛选")
+        page.locator("#toolBody .evidence").first.wait_for()
+        click("生成草稿")
+        click("确认发送")
+        page.get_by_role("button", name="复制结果").wait_for()
+        page.get_by_label("记录公司", exact=True).fill("示例")
+        page.get_by_label("记录职位", exact=True).fill("研发实习")
+        click("添加到看板")
+        page.get_by_text("示例 · 研发实习", exact=True).wait_for()
+        click("关闭工具")
+        for key in ("面经与面试计划", "官网实习岗位"):
+            click(key)
+            page.get_by_label("公开岗位关键词", exact=True).fill("开发")
+            page.get_by_label("资料包", exact=True).fill("虚构职位及公开说明")
+            page.get_by_label("目标与偏好", exact=True).fill("开发")
+            click("定制面试计划" if key == "面经与面试计划" else "合并去重并筛选")
+            click("确认发送")
+            page.get_by_role("button", name="复制结果").wait_for()
+            click("关闭工具")
         click("试用示例")
         doc = io.BytesIO()
         with zipfile.ZipFile(doc, "w") as z:

@@ -6,11 +6,18 @@
     <title>求职助手 · 个人助手</title>
     <link rel="stylesheet" href="/career.css" />
     <script defer src="/career.js"></script>
+    <script defer src="/career-tools.js"></script>
   </head>
   <body>
     <aside>
       <a href="/" class="back"><i data-icon="back"></i>个人助手</a>
       <button id="new" class="solid"><i data-icon="plus"></i>新建练习</button>
+      <section class="tool-links" aria-label="求职工具">
+        <button id="accounts"><i data-icon="person"></i>账号与登录</button>
+        <button id="research"><i data-icon="glass"></i>面经与面试计划</button>
+        <button id="internships"><i data-icon="case"></i>官网实习岗位</button>
+        <button id="boss"><i data-icon="bubble"></i>BOSS 求职助手</button>
+      </section>
       <section class="recent">
         <b>最近练习</b
         ><button id="refresh" class="ghost" aria-label="刷新场次" title="刷新场次">
@@ -23,6 +30,14 @@
         <div>资料保存在本机<small>调用模型前可预览发送内容</small></div>
       </div>
     </aside>
+    <dialog id="tools" aria-labelledby="toolsTitle">
+      <div class="row tool-title">
+        <h2 id="toolsTitle"></h2>
+        <button id="toolsClose" class="ghost" aria-label="关闭工具">✕</button>
+      </div>
+      <div id="toolStatus" role="status" hidden></div>
+      <div id="toolBody"></div>
+    </dialog>
     <main>
       <header>
         <strong><i data-icon="case"></i>求职助手</strong>

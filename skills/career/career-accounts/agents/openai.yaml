@@ -1,0 +1,4 @@
+interface:
+  display_name: "求职账号与登录"
+  short_description: "统一管理 BOSS 和公司招聘官网的登录入口及账号，支持本机加密和遮盖显示"
+  default_prompt: "使用 $career-accounts 请打开求职账号管理，帮助我在官网完成登录，不要接收我的凭据。"

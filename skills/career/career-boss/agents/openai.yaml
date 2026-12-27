@@ -1,0 +1,4 @@
+interface:
+  display_name: "BOSS 求职助手"
+  short_description: "核对 BOSS 职位要求，拟写打招呼及回复草稿并管理本机投递进度"
+  default_prompt: "使用 $career-boss 请核对我提供的 BOSS 岗位，写一份打招呼草稿，保留尚待确认的条件。"

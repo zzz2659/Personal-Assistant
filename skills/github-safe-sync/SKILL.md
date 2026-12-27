@@ -13,6 +13,10 @@ description: Check, prepare, publish or verify approved incremental updates from
 
 沿用项目 hermes-agent/skills/software-development/github/SKILL.md 的仓库识别、审核和远端核验流程。常规同步直接使用下列命令，遇到新项目、权限或分支策略问题时，再按需查阅官方 Skill 和对应 references。仅在用户要求发布时使用 Git 写入，禁止提取浏览器凭据、关闭保护、自动扩大授权、强推或推送本机开发分支。
 
+## 已授权的自动发布
+
+如果用户已为指定项目启用自动发布，按其持续授权处理完成的 main 更新。提交前复核公开差异和敏感资料，提交后检查 scripts/auto.py status。已核验的版本不要重复发布。仅在已启用、完成本次更新且没有临时禁止上传的情况下，若本机钩子未能运行，可用 scripts/auto.py run --repo OWNER/REPO 补跑。结果不确定时先核验，不盲目重试。若用户指定仅本地、先确认或暂停上传，在提交前关闭自动发布或设置 PA_SKIP_PUBLISH=1。授权仅覆盖已配置仓库的源码和文档，不扩展到其他项目或新账号。
+
 ## 选最短路径
 
 - 用户只想查看时，运行 `sync.py check`。如返回 cacheSeconds，标明远端快照年龄。用户明确要求最新状态时用 `sync.py check --refresh`。未初始化时阅读 [配置说明](references/setup.md)。

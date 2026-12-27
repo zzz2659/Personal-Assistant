@@ -1,0 +1,4 @@
+interface:
+  display_name: "官网实习岗位"
+  short_description: "从企业招聘官网筛选实习岗位，合并重复职位并列出待确认条件"
+  default_prompt: "使用 $career-internships 请从指定企业的招聘官网查找实习岗位，去重并按我的条件筛选。"

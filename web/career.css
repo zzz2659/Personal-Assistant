@@ -568,3 +568,143 @@ select {
     gap: 12px;
   }
 }
+.tool-links {
+  display: grid;
+  gap: 3px;
+}
+.tool-links button {
+  background: transparent;
+  border: 0;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 9px 11px;
+}
+.tool-links button:hover {
+  background: #e5edeb;
+}
+.tool-links svg {
+  color: #246859;
+}
+#tools {
+  padding: 0;
+  max-height: 90vh;
+  width: min(855px, 93vw);
+}
+.tool-title {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+  border-bottom: 1px solid var(--border);
+  padding: 16px 26px;
+}
+#toolBody {
+  padding: 20px 26px 26px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#toolBody h3,
+#toolBody .panel {
+  margin: 0;
+}
+#toolBody .tool-field {
+  display: grid;
+  gap: 5px;
+}
+#toolBody textarea {
+  min-height: 100px;
+  font-size: 14px;
+}
+#toolBody input,
+#toolBody select {
+  width: 100%;
+  font-size: 14px;
+}
+#toolBody .tool-buttons select {
+  max-width: 210px;
+}
+#toolBody :read-only:not(button):not(select):is(input) {
+  background: var(--soft);
+}
+#toolStatus {
+  padding: 12px 26px;
+  color: #8e361e;
+  background: #fff4ea;
+  overflow-wrap: anywhere;
+}
+#toolStatus.good {
+  background: var(--pale);
+  color: var(--teal);
+}
+.tool-buttons,
+.portal-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.portal-row {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding: 0 0 14px;
+}
+.portal-row b,
+.tool-hit b {
+  overflow-wrap: anywhere;
+}
+.tool-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.tool-link {
+  color: var(--teal);
+  padding: 8px 13px;
+  border-radius: 9px;
+  text-decoration: none;
+  font-weight: 600;
+  background: var(--pale);
+}
+.tool-link.primary {
+  background: var(--teal);
+  color: white;
+}
+.tool-link:hover {
+  filter: brightness(0.95);
+}
+.tool-section,
+.tool-ai,
+.tool-result {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tool-section {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+}
+.tool-hit {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.tool-hit .tool-buttons {
+  margin-top: 10px;
+}
+#toolBody .tool-result textarea {
+  min-height: 235px;
+}
+@media (max-width: 890px) {
+  .tool-links {
+    grid-column: 1/-1;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .tool-links button {
+    padding: 4px;
+  }
+  .tool-pair {
+    grid-template-columns: 1fr;
+  }
+}

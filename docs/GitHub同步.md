@@ -4,6 +4,22 @@
 
 第一次推送前，如果 Git Credential Manager 没有该账号的登录记录，请在本机 PowerShell 运行 `git credential-manager github login --browser`，在浏览器中选择有仓库写权限的账号。登录未过期时后续无需重复操作。无需将密钥写入聊天。
 
+## 本机自动发布
+
+仅为明确启用的项目安装本地 post-commit 钩子。main 提交完成且工作区干净时自动检查，代码变更执行回归测试，网页变更另跑两套 Edge 流程。新文件需先加入本地版本管理。只有版本和本地提交逐文件一致、测试通过、远端未变化的白名单内容才会发出。使用独立公开历史，排除私密资料、需要单独脱敏的版本和远端删除。自动扫描无法判断所有业务隐私，提交前仍需审核实际差异。
+
+普通文件保存、重启服务、其他分支提交和检出操作不会发布。自动发布前会等待测试和网络请求。失败不撤销本地提交，不能仅凭 git commit 成功判断发布成功。遇到未验证推送先执行核验，再检查远端历史。遇到冲突、敏感信息或测试失败时停止，不强推。
+
+在项目根目录使用已安装 Skill 的脚本查看状态、暂停或重跑。启用前需完成同步基准初始化。脚本不会接管已有的其他钩子。
+
+```powershell
+$auto = Join-Path $HOME '.codex/skills/github-safe-sync/scripts/auto.py'
+.\engine\Scripts\python.exe -I -B -X utf8 $auto status
+.\engine\Scripts\python.exe -I -B -X utf8 $auto disable
+```
+
+启用时使用同一命令并换成 `enable --repo OWNER/REPO --test-python (Get-Command python.exe).Source`，测试解释器应已安装 Playwright。已启用时可用 `run --repo OWNER/REPO` 重跑。环境变量 `PA_SKIP_PUBLISH=1` 只跳过当次触发，后续提交会重新比较所有未同步的合规变化。长期不应公开的文件请从发布范围排除。状态和开关分别写入私密配置目录中的 auto-status.json 和 auto.json。
+
 ## 电脑端流程
 
 在电脑端点击侧栏「GitHub 同步」，或发送 `/github` 查看待发布差异。上传前先检查新增和修改项。未跟踪文件须先明确加入本机版本管理。删除、冲突和经过单独脱敏的文档不会自动上传。脚本按当前工作区内容检查，包含已经跟踪但尚未提交的编辑。

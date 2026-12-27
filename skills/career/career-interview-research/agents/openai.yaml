@@ -1,0 +1,4 @@
+interface:
+  display_name: "面试流程与面经"
+  short_description: "检索面试流程和候选人经验，区分题源并按岗位定制模拟面试计划"
+  default_prompt: "使用 $career-interview-research 请按目标公司、岗位和轮次核对面试流程及面经，附来源并设计练习计划。"

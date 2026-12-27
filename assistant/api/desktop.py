@@ -14,6 +14,8 @@ GRANTS = frozenset(
         "documents.write",
         "career.compare",
         "career.local",
+        "career.accounts",
+        "career.search",
     }
 )
 MARKDOWN = (
@@ -32,6 +34,7 @@ STATUS = {
         for code in ("url", "key", "name", "model", "duplicate", "changed", "config")
     },
     "provider_storage": 500,
+    **{k: 400 for k in ("portal", "identifier", "duplicate", "query")},
     "document": 422,
     "invalid": 400,
     "unsupported": 400,
@@ -91,6 +94,7 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
                 "/app.js": "app.js",
                 "/providers.js": "providers.js",
                 "/career": "career.html",
+                "/career-tools.js": "career-tools.js",
                 "/career.js": "career.js",
                 "/career.css": "career.css",
                 "/github.js": "github.js",
@@ -207,6 +211,7 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
     app.router.add_post("/v1/career/import", import_material)
     for path in (
         "/career",
+        "/career-tools.js",
         "/career.js",
         "/career.css",
         "/",

@@ -1,6 +1,9 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  person: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2q0-4 8-4t8 4v2',
+  glass: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  bubble: 'M4 4h16q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 1-2ZM8 9h9M8 13h5',
   back: 'M20 12H4m7-7-7 7 7 7',
   next: 'M4 12h16m-7-7 7 7-7 7',
   plus: 'M12 4v16M4 12h16',
@@ -23,6 +26,12 @@ for (const e of document.querySelectorAll('[data-icon]')) {
 }
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
+  portal: '请填写公开的 HTTPS 招聘入口，不含查询参数、账号信息或登录令牌。预设平台请使用原始官网地址。',
+  query: '搜索只接受公开的公司、岗位和城市关键词，请移除私人信息与特殊符号。',
+  vault: '本机加密记录无法读写，请核对当前 Windows 账号及文件权限。',
+  identifier: '账号标识仅支持手机号或邮箱，也可以留空。',
+  duplicate: '已存在同一记录，请编辑原记录或补充可区分的别名、团队或职位编号。',
+  search: '搜索服务暂不可用。可以打开官网，手动加入已核实的资料。',
   large: '请缩短材料。岗位最多 6000 字，简历最多 12000 字，文件最大 5 MB。',
   document: '无法提取文字。请使用未加密的文字版 PDF（最多 12 页）、DOCX、UTF-8 文本，或直接粘贴。',
   conflict: '进度已改变，请点击左侧场次加载最新记录。',
