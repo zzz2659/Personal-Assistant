@@ -1,5 +1,5 @@
 dialog.agent {
-  width: min(630px, 94vw);
+  width: min(710px, 94vw);
   max-height: 84vh;
   overflow: auto;
   padding: 26px;
@@ -79,5 +79,40 @@ dialog.agent {
   font-weight: 500;
 }
 .agent [hidden] {
+  display: none;
+}
+.agent .opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin: 12px 0;
+}
+.agent .opt input {
+  width: 17px;
+  height: 17px;
+  accent-color: #176451;
+}
+.agent summary {
+  cursor: pointer;
+  margin: 12px 0;
+}
+.agent small {
+  color: #527165;
+}
+.agent button:disabled {
+  opacity: 0.5;
+}
+.agent select {
+  max-width: 100%;
+}
+.agent article {
+  word-break: break-word;
+}
+.agent input[type='search'] {
+  flex: 1;
+  min-width: 140px;
+}
+.agent .agent-status:empty {
   display: none;
 }

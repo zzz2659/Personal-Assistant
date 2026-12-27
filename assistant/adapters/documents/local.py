@@ -1,11 +1,12 @@
-"""Only statically selected skills and app-owned export paths."""
+"""Desktop skill prompts and app-owned export paths."""
 import os
 from pathlib import Path
 from uuid import uuid4
 
 
 class LocalDocuments:
-    def __init__(self, folder: Path, skills: dict[str, Path]):
+    def __init__(self, folder: Path, skills: dict[str, Path], catalog=None):
+        self.catalog = catalog
         self.directory = folder / "exports"
         self.instructions = {}
         for key, path in skills.items():
@@ -15,6 +16,10 @@ class LocalDocuments:
             self.instructions[key] = body.strip()
 
     def skill(self, name):
+        if self.catalog and name.startswith("career"):
+            return self.catalog.get(
+                "career-interview" if name == "career.interview" else name, "career"
+            )["body"]
         return self.instructions[name]
 
     def export(self, thread, rows):

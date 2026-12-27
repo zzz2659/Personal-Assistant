@@ -117,8 +117,16 @@ def advance(item, body):
                 if re.search("模拟|仿真", answer + turn["source"])
                 else "请选一个具体的失败案例，你如何定位原因并验证修复？"
             )
+            if not re.search("模拟|仿真", answer):
+                if re.search(r"性能|耗时|延迟|提速|优化|吞吐|加速", answer):
+                    focus = "你是如何选择对照方案的？请给出一次测量结果，并说明怎样排除其他因素的影响。"
+                elif re.search(r"模型|训练|数据集|精度|准确率", answer):
+                    focus = "你怎样划分训练和验证数据？能举一个模型判断失误的例子吗？"
+                elif re.search(r"数据库|缓存|订单|并发", answer):
+                    focus = "如果两个请求同时修改同一条记录，怎样保证结果正确？你做过什么验证？"
             follow["source"] += "\n首答 · " + answer[:140]
-            follow["text"] = f"你提到「{answer[:60]}」。{focus}"
+            excerpt = answer[:60]
+            follow["text"] = f"你提到「{excerpt}」。{focus}"
         if index + 1 == len(turns):
             data["phase"] = "done"
     else:

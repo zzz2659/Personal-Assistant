@@ -39,6 +39,10 @@ def server(folder):
     class Coach(FakeModel):
         async def complete(self, text, history, model, instruction):
             assert not history
+            if "独立科研助手" in instruction:
+                return "隔离科研上下文验证通过"
+            if "意图分类器" in instruction:
+                return '{"intent":"research"}'
             if "电脑端材料包" in instruction:
                 return "已按模拟资料生成测试建议"
             assert "面试" in instruction
@@ -152,7 +156,7 @@ def check(folder, url):
         click("BOSS 求职助手")
         click("从资料库选取")
         click("加入简历要点")
-        page.get_by_text("已加入简历要点。内容仍在本机。",exact=True).wait_for()
+        page.get_by_text("已加入简历要点。内容仍在本机。", exact=True).wait_for()
         assert page.get_by_label("个人事实", exact=True).input_value() == "虚构的项目开发经历"
         page.get_by_label("BOSS 岗位", exact=True).fill("每周出勤4天。Java 实习生")
         page.get_by_label("个人事实", exact=True).fill("Java 项目，近期可到岗")

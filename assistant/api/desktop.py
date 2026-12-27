@@ -87,6 +87,7 @@ def create_app(
     applications=None,
     scheduler=None,
     voice=None,
+    streaming=None,
     deepseek=None,
     providers=None,
 ):
@@ -107,7 +108,10 @@ def create_app(
             response = await handler(r)
         except Failure as exc:
             response = web.json_response({"error": exc.code}, status=STATUS.get(exc.code, 502))
-        response.headers.update(HEADERS)
+        if not response.prepared:
+            response.headers.update(HEADERS)
+            if r.path == "/career":
+                response.headers["Content-Security-Policy"] += "; connect-src 'self' ws://" + host
         return response
 
     async def asset(r):
@@ -207,6 +211,31 @@ def create_app(
             raise Failure("invalid")
         return web.json_response(await asyncio.to_thread(extract, body))
 
+    async def stream_voice(r):
+        if (
+            not streaming
+            or "career.local" not in GRANTS
+            or r.headers.get("Origin") != "http://" + host
+        ):
+            raise Failure("forbidden")
+        ws = web.WebSocketResponse(max_msg_size=8192, compress=False)
+        await ws.prepare(r)
+
+        async def read():
+            message = await ws.receive()
+            if message.type == web.WSMsgType.BINARY:
+                return message.data
+            return None
+
+        try:
+            key = await asyncio.wait_for(ws.receive_json(), 4)
+            await streaming.run(key, read, ws.send_json)
+        except (Failure, ValueError, TypeError, TimeoutError, OSError, RuntimeError):
+            await ws.close(code=1008)
+        finally:
+            await ws.close()
+        return ws
+
     async def interview_voice(r):
         if not voice or "career.local" not in GRANTS:
             raise Failure("forbidden")
@@ -217,6 +246,13 @@ def create_app(
             body = await r.clone(client_max_size=limit).json()
         except (ValueError, TypeError, LookupError):
             raise Failure("invalid") from None
+        if (
+            streaming
+            and isinstance(body, dict)
+            and body.get("op") == "speak"
+            and set(body) == {"op", "id", "rev", "index"}
+        ):
+            await streaming.warm({k: body[k] for k in ("id", "rev", "index")})
         return web.json_response(await voice.invoke(body))
 
     async def application_resume(r):
@@ -261,12 +297,15 @@ def create_app(
         app.on_startup.append(scheduler.start)
         app.on_shutdown.append(scheduler.stop)
     app.on_shutdown.append(shutdown)
+    if streaming:
+        app.on_cleanup.append(streaming.close)
     app.on_cleanup.append(cleanup)
     if providers is not None:
         app.router.add_get("/v1/providers", provider_list)
         app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
     if deepseek is not None:
         app.router.add_post("/v1/deepseek", configure_deepseek)
+    app.router.add_get("/v1/career/stream", stream_voice)
     app.router.add_post("/v1/career/voice", interview_voice)
     app.router.add_post("/v1/career/resume", application_resume)
     app.router.add_post("/v1/career/import", import_material)

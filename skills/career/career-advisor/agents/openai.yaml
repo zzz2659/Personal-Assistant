@@ -1,0 +1,4 @@
+interface:
+  display_name: "求职顾问"
+  short_description: "结合岗位与证据诊断简历，规划求职和面试准备"
+  default_prompt: "请使用 $career-advisor 对照我的材料分析职位要求并列出下一步。"

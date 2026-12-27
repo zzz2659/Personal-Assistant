@@ -541,6 +541,10 @@ async function show(s, top = true) {
         ),
       );
       card.querySelector('button.solid:not(.speech-panel button)').dataset.submitAnswer = 'true';
+      const pauseButton = Array.from(card.querySelectorAll('button')).find(
+        (x) => x.textContent === '暂停',
+      );
+      if (pauseButton) pauseButton.dataset.pauseAnswer = 'true';
       stage.append(card);
       voice.start();
       if (num && d.mode === 'practice') stage.append(feedback(d.turns[num - 1]));

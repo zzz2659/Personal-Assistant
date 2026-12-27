@@ -58,3 +58,21 @@
 #answer {
   min-height: 92px;
 }
+.live-caption {
+  background: white;
+  border: 1px solid #d1e5db;
+  border-radius: 12px;
+  max-height: 7em;
+  overflow: auto;
+  padding: 11px 14px;
+  color: #155841;
+  line-height: 1.6;
+}
+.live-caption[data-partial]::before {
+  content: '实时字幕 · ';
+  color: #627d70;
+  font-size: 13px;
+}
+.speech-panel[data-mode='play']:has(input:checked) .speech-signal {
+  background: #d17d35;
+}

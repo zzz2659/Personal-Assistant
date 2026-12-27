@@ -44,11 +44,12 @@ async function request(path,body){
  let r;
  try{r=await fetch('/'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
  catch{throw Error('连接中断，请先核对会话记录再决定是否重发。')}
- if(r.status===409)throw Error('会话正在处理或已达并发上限，请稍后再试。');
+ if(r.status===409&&path!=='v1/invoke')throw Error('会话正在处理或已达并发上限，请稍后再试。');
  if(r.status===410)throw Error('预览已过期，请返回列表重新选择。');
  if(!r.ok){
   const code=(await r.json().catch(()=>({}))).error;
   const detail={
+   vectors:'无法加载本机语义模型，请检查 runtime 中的向量组件。',linked:'有其他任务依赖此记录。',forbidden:'操作尚未授权，或所需工具已被停用。',duplicate:'相同任务或记录已存在。',coach:'助手调用失败，请检查模型状态。',invalid:'输入或任务配置无效，请核对。',
    provider_url:'请填写有效的 HTTPS 服务地址。本机服务可使用 http://127.0.0.1 加端口。',
    provider_key:'请检查 API 密钥是否正确，并确认密钥只填在密钥栏。',
    provider_model:'请填写 1 至 64 个有效的模型 ID。',provider_name:'请使用中文、字母、数字、空格或常规连接符命名。',

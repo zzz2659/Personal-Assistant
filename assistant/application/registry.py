@@ -48,3 +48,59 @@ class Registry:
         if set(result) != set(action.outputs):
             raise Failure("contract")
         return result
+
+
+class Tools:
+    """A principal receives a fixed set of capabilities, never client-provided grants."""
+
+    def __init__(self, registry, permissions, policy=None):
+        self.policy = policy
+        self.registry = registry
+        self.permissions = frozenset(permissions)
+
+    async def invoke(self, name, **inputs):
+        if self.policy and name in self.policy.disabled():
+            raise Failure("forbidden")
+        return await self.registry.invoke(name, inputs, self.permissions)
+
+    def describe(self):
+        return self.registry.describe(self.permissions)
+
+
+class ToolPolicy:
+    """Optional internal tools may be revoked, never elevated to desktop privileges."""
+
+    def __init__(self, store):
+        self.store = store
+        self.tools = {}
+
+    def disabled(self):
+        return set(self.store.read())
+
+    async def invoke(self, b):
+        disabled = self.disabled()
+        if b.get("op") == "set":
+            name = b.get("name")
+            if (
+                not isinstance(name, str)
+                or name not in self.tools
+                or b.get("confirmed") is not True
+                or type(b.get("enabled")) is not bool
+            ):
+                raise Failure("forbidden")
+            if b["enabled"]:
+                disabled.discard(name)
+            else:
+                disabled.add(name)
+            self.store.write(sorted(disabled))
+        elif b.get("op") != "list":
+            raise Failure("invalid")
+        return dict(
+            result=[dict(name=k, title=v, enabled=k not in disabled) for k, v in self.tools.items()]
+        )
+
+    def register(self, registry, action, title):
+        if not action.permission.startswith("internal."):
+            raise ValueError("Internal tool permission required")
+        registry.add(action)
+        self.tools[action.name] = title

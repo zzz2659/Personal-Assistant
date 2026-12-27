@@ -25,15 +25,23 @@
     auto.checked = automatic;
     auto.onchange = () => {
       automatic = auto.checked;
+      if (automatic && mode === 'play' && player && !answer.value) record(true);
+      if (!automatic && mode === 'play' && arming) reset('已关闭自动开麦');
       if (!automatic && mode === 'countdown') reset('已停止连续对话，请校对后提交。');
     };
-    label.append(auto, ' 连续对话 · 自动开麦，静音 3 秒后转写，5 秒后自动提交本题');
+    label.append(auto, ' 连续对话 · 提问时开麦，可说话打断，静音 2 秒后校正，3 秒后提交');
     status.setAttribute('role', 'status');
     stop.hidden = true;
+    const live = el('div', '', 'live-caption');
+    live.hidden = true;
     panel.append(
       box('row', box('row', signal, el('b', '语音面试'), status), timer),
       box('row', box('row', mic, replay, stop), label),
-      el('small', '仅本机处理 · 每次最多 2 分钟 · 不保存录音 · 可校对转写，复盘可导出'),
+      live,
+      el(
+        'small',
+        '可说「再说一遍」「暂停面试」 · 建议佩戴耳机 · 仅本机处理 · 每次最多 2 分钟 · 不保存录音 · 可校对转写，复盘可导出',
+      ),
     );
     let mode = 'idle',
       alive = true,
@@ -44,9 +52,61 @@
       source,
       transcribed = false,
       serial = 0,
-      timeout;
+      timeout,
+      arming = false,
+      interrupt = null,
+      ws;
+    function captions(id) {
+      live.hidden = false;
+      live.textContent = '实时字幕 · 正在听…';
+      const socket = (ws = new WebSocket('ws://' + location.host + '/v1/career/stream'));
+      const pending = [];
+      let frame = new Int16Array(3200),
+        cursor = 0;
+      socket.onopen = () => {
+        if (id !== serial) {
+          socket.close();
+          return;
+        }
+        socket.send(JSON.stringify(turn));
+        for (const chunk of pending) socket.send(chunk);
+        pending.length = 0;
+      };
+      socket.onmessage = (e) => {
+        if (id !== serial || mode !== 'record') return;
+        live.textContent = JSON.parse(e.data).partial;
+        live.dataset.partial = 'yes';
+        live.scrollTop = live.scrollHeight;
+      };
+      socket.onclose = () => {
+        if (id === serial && mode === 'record')
+          live.textContent = '实时字幕已断开，结束后仍会进行完整转写。';
+      };
+      return (part) => {
+        if (!socket || socket.readyState > 1) return;
+        for (const v of part) {
+          frame[cursor++] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+          if (cursor === 3200) {
+            if (socket.readyState === 1 && socket.bufferedAmount < 128000) socket.send(frame);
+            else if (socket.readyState === 0 && pending.length < 20) pending.push(frame);
+            else socket.close();
+            frame = new Int16Array(3200);
+            cursor = 0;
+          }
+        }
+      };
+    }
     function release() {
       clearTimeout(timeout);
+      arming = false;
+      interrupt = null;
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+      live.hidden = true;
+      live.textContent = '';
+      delete live.dataset.partial;
       if (processor) {
         processor.port.onmessage = null;
         processor.disconnect();
@@ -115,7 +175,7 @@
       const id = ++serial;
       change('play', '面试官正在准备…');
       try {
-        const audio = (ctx = new AudioContext());
+        const audio = (ctx = new AudioContext({ sampleRate: 16000 }));
         if (audio.state === 'suspended') {
           await Promise.race([audio.resume(), new Promise((resolve) => setTimeout(resolve, 850))]);
           if (id !== serial) return;
@@ -132,6 +192,10 @@
         player.connect(audio.destination);
         player.onended = () => {
           if (id === serial) {
+            if (interrupt) {
+              interrupt(false);
+              return;
+            }
             reset('请回答');
             if (
               automatic &&
@@ -144,6 +208,8 @@
         };
         change('play', '面试官正在提问');
         player.start();
+        if (automatic && !answer.value && document.hasFocus() && !document.querySelector('dialog[open]'))
+          record(true);
       } catch (e) {
         if (id === serial) reset(e.message || '请点击重听问题');
       }
@@ -170,11 +236,23 @@
         if (id !== serial) return;
         if (!text) throw Error('没有识别到语音，请靠近麦克风后重试。');
         if (text.length > answer.maxLength) throw Error('回答过长，请分段概括后重录。');
+        const phrase = text.replace(/[，。！？、,.!?\s]/g, '');
+        if (automatic && /^(请|麻烦)?(重复问题|再说一遍|再问一遍|重听问题)$/.test(phrase)) {
+          change('idle', '重新朗读');
+          await speak();
+          return;
+        }
+        if (automatic && phrase === '暂停面试') {
+          automatic = auto.checked = false;
+          change('idle', '已请求暂停');
+          panel.closest('article')?.querySelector('[data-pause-answer]')?.click();
+          return;
+        }
         answer.value = text;
         answer.dispatchEvent(new Event('input'));
         transcribed = true;
         if (automatic && document.hasFocus() && !document.querySelector('dialog[open]')) {
-          let left = 5;
+          let left = 3;
           const tick = () => {
             if (id !== serial) return;
             if (
@@ -201,18 +279,21 @@
       }
     }
     let done;
-    async function record() {
+    async function record(arm = false) {
+      if (arm && (arming || !document.hasFocus() || !player)) return;
       if (mode === 'record') {
         done();
         return;
       }
       if (!alive || !['play', 'idle'].includes(mode)) return;
       if (answer.value.trim() && !confirm('重新录音并成功识别后，将替换当前回答。继续吗？')) return;
-      reset('');
+      if (!arm) {
+        reset('');
+        change('permission', '请允许麦克风权限');
+      } else arming = true;
       const id = serial;
-      change('permission', '请允许麦克风权限');
       try {
-        const audio = (ctx = new AudioContext({ sampleRate: 16000 }));
+        const audio = arm ? ctx : (ctx = new AudioContext({ sampleRate: 16000 }));
         await audio.resume();
         if (id !== serial) return;
         await audio.audioWorklet.addModule('/mic.js');
@@ -224,18 +305,64 @@
           media.getTracks().forEach((t) => t.stop());
           return;
         }
+        if (arm && (!automatic || !document.hasFocus() || document.querySelector('dialog[open]'))) {
+          media.getTracks().forEach((t) => t.stop());
+          arming = false;
+          return;
+        }
         stream = media;
         let count = 0,
           last = -1,
           voiced = 0;
-        const chunks = [];
+        const chunks = [],
+          ring = [];
+        let energy = 0,
+          feed;
+        function begin(spoken) {
+          if (id !== serial) return;
+          interrupt = null;
+          arming = false;
+          if (player) {
+            player.onended = null;
+            player.stop();
+            player.disconnect();
+            player = null;
+          }
+          change('record', spoken ? '已打断提问 · 正在听' : '正在听 · 麦克风已开启');
+          feed = captions(id);
+          if (spoken) {
+            for (const part of ring) {
+              chunks.push(part);
+              count += part.length;
+              feed(part);
+            }
+            voiced = 16;
+            last = count;
+          }
+          timeout = setTimeout(done, 120000);
+        }
         done = () => finish(chunks, count);
         processor = new AudioWorkletNode(audio, 'interview-recorder');
         source = audio.createMediaStreamSource(stream);
         processor.port.onmessage = ({ data }) => {
-          if (id !== serial || mode !== 'record') return;
+          if (id !== serial) return;
+          if (arming && mode === 'play') {
+            if (!document.hasFocus() || document.querySelector('dialog[open]')) {
+              reset('麦克风已关闭');
+              return;
+            }
+            ring.push(data);
+            if (ring.length > 72) ring.shift();
+            let sum = 0;
+            for (const x of data) sum += x * x;
+            energy = Math.max(0, energy + (sum / data.length > 0.00075 ? 2 : -1));
+            if (energy >= 28) begin(true);
+            return;
+          }
+          if (mode !== 'record') return;
           const part = data.subarray(0, Math.min(data.length, 1920000 - count));
           chunks.push(part);
+          feed(part);
           count += part.length;
           const sec = Math.floor(count / 16000);
           const stamp =
@@ -245,13 +372,15 @@
             last = count;
             voiced++;
           }
-          if (count >= 1920000 || (automatic && voiced > 12 && count - last > 48000)) done();
+          if (count >= 1920000 || (automatic && voiced > 12 && count - last > 32000)) done();
         };
-        change('record', '正在听 · 麦克风已开启');
+        if (arm) {
+          interrupt = begin;
+          change('play', '麦克风已开启 · 可直接打断提问');
+        } else begin(false);
         timer.textContent = '00:00';
         source.connect(processor);
         processor.connect(audio.destination);
-        timeout = setTimeout(done, 120000);
       } catch (e) {
         if (id === serial)
           reset(
@@ -261,7 +390,7 @@
           );
       }
     }
-    mic.onclick = record;
+    mic.onclick = () => (interrupt ? interrupt(true) : record());
     replay.onclick = speak;
     stop.onclick = () => {
       if (mode === 'countdown') {
