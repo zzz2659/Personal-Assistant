@@ -4,6 +4,7 @@ from pathlib import Path
 from assistant.adapters.codex import reader
 from assistant.adapters.documents.career import redact, write_report
 from assistant.adapters.storage.career_tools import Accounts, Board
+from assistant.adapters.storage.career_profile import ProfileLibrary
 from assistant.adapters.career_search import PublicSearch
 from assistant.application.career_skills import CareerSkills, SKILLS
 from assistant.adapters.storage.career import CareerStore
@@ -133,6 +134,13 @@ def build(
     ai = ("skill", "text", "model")
     entry = ("op", "id", "revision", "confirmed")
     for name, permission, handler, inputs, outputs in (
+        (
+            "profile",
+            "career.local",
+            ProfileLibrary(folder, applications.profile).invoke,
+            (*entry, "baseline", "group", "title", "text", "source"),
+            ("result",),
+        ),
         (
             "accounts",
             "career.accounts",

@@ -1,0 +1,4 @@
+interface:
+  display_name: "求职资料库"
+  short_description: "从本机简历与项目资料提取个人总结、项目职责和可复用的网申文案"
+  default_prompt: "使用 $career-profile，按目标岗位和字数从我的求职资料库整理个人总结与项目经历。"

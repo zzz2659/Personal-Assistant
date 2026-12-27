@@ -107,6 +107,7 @@ def create_app(
                 "/app.js": "app.js",
                 "/providers.js": "providers.js",
                 "/career": "career.html",
+                "/career-profile.js": "career-profile.js",
                 "/career-apply.js": "career-apply.js",
                 "/career-tools.js": "career-tools.js",
                 "/career.js": "career.js",
@@ -239,6 +240,7 @@ def create_app(
     app.router.add_post("/v1/career/import", import_material)
     for path in (
         "/career",
+        "/career-profile.js",
         "/career-apply.js",
         "/career-tools.js",
         "/career.js",

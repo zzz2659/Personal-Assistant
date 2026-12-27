@@ -1,5 +1,6 @@
 'use strict';
 async function applicationPanel({
+  snippets,
   body,
   dialog,
   notice,
@@ -104,7 +105,7 @@ async function applicationPanel({
         },
         'solid',
       );
-      body.append(guide, el('p', current.info), buttons(close), summary);
+      body.append(guide, el('p', current.info), buttons(close), snippets(), summary);
       if (!current.state) body.children[2].append(review);
       else summary.append(el('b', current.state + ' · 请在官网查看投递记录。'));
       return;
@@ -161,7 +162,7 @@ async function applicationPanel({
       buttons(action(profile.filename ? '更换简历' : '选择 PDF', () => file.click())),
     );
     if (profile.filename) banner.lastChild.prepend(action('核对简历', edit));
-    body.append(banner);
+    body.append(banner, snippets());
     const mode = select('岗位方向', ['综合推荐', ...data.topics]);
     const manual = input('官网岗位链接', '可选，粘贴这三家公司的官方职位详情链接', 360);
     const refresh = action(

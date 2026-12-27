@@ -4,6 +4,7 @@
     body = $('toolBody'),
     status = $('toolStatus');
   const titles = {
+    profile: '求职资料库',
     apply: '实习投递',
     accounts: '账号与登录',
     boss: 'BOSS 求职助手',
@@ -606,6 +607,7 @@
       ),
       heading('岗位筛选与沟通', '只处理你提供的材料。草稿需本人检查后在官网发送。'),
       pair(field('职位与要求', job), field('简历要点', facts)),
+      profilePicker({ action, select, list, buttons, copy, notice }, facts),
       buttons(
         action('本机筛选', async () => {
           const data = await api('screen', { job: job.value, facts: facts.value });
@@ -838,8 +840,26 @@
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     await operate(async () => {
-      if (kind === 'apply')
+      if (kind === 'profile')
+        await profilePanel({
+          body,
+          dialog,
+          notice,
+          action,
+          field,
+          select,
+          input,
+          buttons,
+          pair,
+          list,
+          heading,
+          ai,
+          copy,
+          prefix,
+        });
+      else if (kind === 'apply')
         await applicationPanel({
+          snippets: () => profilePicker({ action, select, list, buttons, copy, notice }),
           body,
           dialog,
           notice,

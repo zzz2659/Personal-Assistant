@@ -5,6 +5,7 @@ from assistant.contracts.ports import Failure, string
 from assistant.domains.career.evidence import assess
 
 SKILLS = {
+    "profile": "career-profile",
     "boss": "career-boss",
     "research": "career-interview-research",
     "internships": "career-internships",

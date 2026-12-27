@@ -802,3 +802,46 @@ select {
     grid-template-columns: 1fr;
   }
 }
+.profile-search,
+.profile-cards,
+.profile-picker {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.profile-search {
+  position: sticky;
+  top: 66px;
+  background: white;
+  padding: 8px 0;
+  grid-template-columns: 145px 1fr 120px;
+}
+.profile-card details p,
+.profile-picker p {
+  color: var(--quiet);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.profile-card > p {
+  line-height: 1.8;
+}
+.profile-card .row small:first-child {
+  font-weight: 600;
+  color: var(--teal);
+}
+.profile-card .profile-warn {
+  color: #884600;
+}
+#toolBody .profile-picker select {
+  max-width: min(400px, 100%);
+}
+@media (max-width: 660px) {
+  .profile-search {
+    grid-template-columns: 1fr 1fr;
+  }
+  .profile-search input[aria-label='搜索资料'] {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+}
