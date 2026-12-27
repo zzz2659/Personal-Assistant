@@ -3,15 +3,15 @@ dialog.agent {
   max-height: 84vh;
   overflow: auto;
   padding: 26px;
-  border: 1px solid #e5e6e8;
+  border: 1px solid var(--rim);
   border-radius: 22px;
-  box-shadow: 0 18px 80px #0002;
-  background: #fff;
-  color: #242728;
+  box-shadow: var(--dialog);
+  background: var(--bg);
+  color: var(--fg);
   line-height: 1.6;
 }
 .agent::backdrop {
-  background: #1722244f;
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
 }
 .agent h2 {
@@ -31,33 +31,35 @@ dialog.agent {
   font: inherit;
   font-size: 14px;
   border-radius: 12px;
-  border: 1px solid #ddd;
-  color: #232526;
-  background: white;
+  border: 1px solid var(--rim);
+  color: var(--fg);
+  background: var(--bg);
   padding: 8px 14px;
 }
-.agent button:hover {
-  background: #f1f4f3;
+.agent button:not(:disabled):hover {
+  background: var(--hover);
 }
-.agent .accent,
-.agent .accent:hover {
-  background: #192320;
-  color: white;
+.agent button.accent {
+  background: var(--primary);
+  color: var(--bg);
+}
+.agent button.accent:not(:disabled):hover {
+  background: var(--primary-hover);
 }
 .agent p {
   margin: 10px 0 16px;
-  color: #63686b;
+  color: var(--muted);
   font-size: 14px;
 }
 .agent .agent-status {
-  color: #a73324;
+  color: var(--error);
 }
 .agent article {
   margin-top: 16px;
   padding: 18px;
-  border: 1px solid #e5e7e6;
+  border: 1px solid var(--rim);
   border-radius: 14px;
-  background: #f9faf9;
+  background: var(--field);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -69,12 +71,12 @@ dialog.agent {
   min-height: 95px;
   padding: 14px;
   border-radius: 12px;
-  border: 1px solid #dbdedd;
+  border: 1px solid var(--rim);
   resize: vertical;
   font: inherit;
 }
 .agent a {
-  color: #126652;
+  color: var(--accent);
   text-underline-offset: 4px;
   font-weight: 500;
 }
@@ -91,14 +93,14 @@ dialog.agent {
 .agent .opt input {
   width: 17px;
   height: 17px;
-  accent-color: #176451;
+  accent-color: var(--accent);
 }
 .agent summary {
   cursor: pointer;
   margin: 12px 0;
 }
 .agent small {
-  color: #527165;
+  color: var(--muted);
 }
 .agent button:disabled {
   opacity: 0.5;

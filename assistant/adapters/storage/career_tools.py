@@ -11,6 +11,7 @@ from assistant.domains.career.portals import (
     PORTALS,
     VERIFIED,
     canonical,
+    same_portal,
     evidence,
     DIRECTIONS,
     LEADS,
@@ -127,7 +128,7 @@ class Sites(Records):
                     or any(a["site"] == name and a["url"] != url for a in accounts)
                 ):
                     pending.append(name)
-                elif url in urls.values():
+                elif any(same_portal(dict(site=k, url=v), name, url) for k, v in urls.items()):
                     existing.append(name)
                 else:
                     sites.append(
@@ -149,15 +150,11 @@ class Sites(Records):
             url = portal(body.get("url"))
             check_destination(site, url, PORTALS)
             if (
-                site in PORTALS
-                or url in PORTALS.values()
-                or any(
-                    r["id"] != uid and (r["site"].casefold() == site.casefold() or r["url"] == url)
-                    for r in sites
-                )
+                any(same_portal(dict(site=k, url=v), site, url) for k, v in PORTALS.items())
+                or any(r["id"] != uid and same_portal(r, site, url) for r in sites)
             ):
                 raise Failure("duplicate")
-            if any(a["site"] == site and a["url"] != url for a in accounts):
+            if any(same_portal(a, site, url) and a["url"] != url for a in accounts):
                 raise Failure("linked")
             self.change(sites, body, dict(site=site, url=url))
         return {}
@@ -189,7 +186,7 @@ class Accounts(Records):
         if (
             not url
             or body.get("url") != url
-            or any(r["url"] == url or r["site"] == site for r in rows)
+            or any(same_portal(r, site, url) for r in rows)
         ):
             raise Failure("conflict")
         check_destination(site, url, portals)
@@ -259,12 +256,7 @@ class Accounts(Records):
                 )
             ):
                 raise Failure("identifier")
-            if any(
-                r["id"] != body.get("id")
-                and r["url"] == url
-                and (r["alias"] == alias or (identifier and identifier == r["identifier"]))
-                for r in rows
-            ):
+            if not old and any(same_portal(r, site, url) for r in rows):
                 raise Failure("duplicate")
             self.change(
                 rows,

@@ -1,5 +1,6 @@
 """Reviewed public destinations. Index references are leads, never proof of eligibility."""
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 PORTALS = {
     "BOSS 直聘": "https://www.zhipin.com/web/user/",
@@ -77,6 +78,14 @@ VERIFIED = {**PORTALS, **{name: lead.url for name, lead in LEADS.items()}}
 
 def canonical(name):
     return ALIASES.get(name, name)
+
+
+def same_portal(row, site, url):
+    """One local identity per company or exact recruitment host, across entry paths."""
+    return (
+        canonical(row["site"]).casefold() == canonical(site).casefold()
+        or urlsplit(row["url"]).hostname == urlsplit(url).hostname
+    )
 
 
 def evidence(name, url):

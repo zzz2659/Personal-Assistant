@@ -2,7 +2,7 @@
 async function applicationPanel({
   snippets,
   body,
-  dialog,
+  operate,
   notice,
   action,
   link,
@@ -18,7 +18,7 @@ async function applicationPanel({
   let data = await call('list');
   function show(next = data) {
     data = next;
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
     body.replaceChildren();
     const profile = data.profile;
     if (data.active) {
@@ -114,7 +114,7 @@ async function applicationPanel({
     file.type = 'file';
     file.accept = '.pdf';
     file.setAttribute('aria-label', '投递用 PDF');
-    file.onchange = async () => {
+    file.onchange = () => operate(async () => {
       const f = file.files[0];
       if (!f) return;
       try {
@@ -142,7 +142,7 @@ async function applicationPanel({
       } finally {
         file.value = '';
       }
-    };
+    });
     const banner = box(
       'apply-profile',
       heading(
@@ -170,7 +170,6 @@ async function applicationPanel({
       async () => {
         notice('正在匿名查看招聘官网并核对详情，通常需要几十秒…', true);
         const next = await call('search', { term: mode.value, url: manual.value.trim() });
-        if (!dialog.open) return;
         show(next);
         notice('本轮核对 ' + next.found + ' 个详情。' + next.warnings.join(' · '), next.found > 0);
       },
@@ -218,16 +217,12 @@ async function applicationPanel({
           menu.append(link('练习 #' + s.id, '/career#' + s.id));
         if (group === '可准备' && profile.filename) {
           const choices = data.accounts.filter((r) => r.site === job.company);
-          const account = select(
-            '投递账号',
-            choices.map((r) => r.alias),
-          );
-          if (choices.length) menu.append(account);
+          const selected = choices[0];
           menu.append(
             action(
               '准备网申',
               async () => {
-                const selected = choices[account.selectedIndex];
+                if (choices.length > 1) throw Error('请在「账号与登录」核对旧记录，只保留一个绑定。');
                 const preview = [
                   job.company + ' · ' + job.title,
                   job.info,
@@ -299,7 +294,7 @@ async function applicationPanel({
         ),
       ),
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
   show(data);
 }

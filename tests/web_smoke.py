@@ -15,11 +15,12 @@ state = {
     "active": 0,
 }
 holds = []
+history_requests = []
 
 
 def route(r):
     path = r.request.url.split("9144/")[-1]
-    if path in ("", "app.js", "providers.js", "github.js", "agent.js", "agent.css", "style.css"):
+    if path in ("", "app.js", "providers.js", "github.js", "agent.js", "agent.css", "style.css", "shell.css"):
         return r.fulfill(path=web / (path or "index.html"))
     if path == "v1/providers":
         return r.fulfill(
@@ -52,6 +53,9 @@ def route(r):
         req = r.request.post_data_json
         if req["action"] == "agent.plan":
             return r.fulfill(json={"result": None})
+        if req["action"] == "agent.tasks":
+            assert req["input"] == {"op": "list"}
+            return r.fulfill(json={"result": []})
         assert req["action"] == "github.sync"
         data = req["input"]
         result = dict(
@@ -77,6 +81,7 @@ def route(r):
         holds.append(r)
         return
     if path.startswith("v1/history?id="):
+        history_requests.append(path)
         older = "before=" in path
         return r.fulfill(
             json={
@@ -120,6 +125,13 @@ with sync_playwright() as p:
     page.route("**/*", route)
     page.goto("http://127.0.0.1:9144/")
     page.locator("#chooser").wait_for()
+    assert not page.locator("#side #ghOpen, #side #agentOpen").count()
+    assert page.is_visible("#careerOpen") and page.is_visible("#import")
+    assert page.is_visible("#empty") and not history_requests
+    snapshot("pine-home")
+    page.click("#find")
+    page.get_by_text("暂无历史对话").wait_for()
+    page.keyboard.press("Escape")
     snapshot("welcome")
     page.fill("#input", "/github")
     page.click("#send")
@@ -135,9 +147,14 @@ with sync_playwright() as p:
     page.click("#ghVerify")
     page.get_by_text("内容全部一致", exact=False).wait_for()
     page.click("#ghPanel .close")
+    page.click("#more")
     page.click("#ghOpen")
     page.locator("#ghFiles div").wait_for()
     page.click("#ghPanel .close")
+    page.click("#more")
+    page.click("#agentOpen")
+    page.locator("#agentPanel").wait_for()
+    page.keyboard.press("Escape")
     page.click("#chooser")
     snapshot("picker")
     page.click('button[title="gpt-other"]')
@@ -220,9 +237,48 @@ with sync_playwright() as p:
     page.locator("#confirm").wait_for()
     assert "127.0.0.1:11434" in page.inner_text("#confirmText") and not holds
     page.click('#confirm [value="cancel"]')
+    history_requests.clear()
     page.reload()
     page.locator("#modelName").wait_for()
     assert page.inner_text("#modelName") == "本机示例 · org/demo:7b"
+    assert page.is_visible("#empty") and not page.input_value("#input")
+    assert not page.locator("#threads .selected, #messages article").count()
+    assert page.locator("#threads button").count() == 2
+    assert not history_requests
+    snapshot("pine-dark")
+    page.click("#settings")
+    page.select_option("#theme", "light")
+    page.click("#prefs .close")
+    page.reload()
+    page.locator("#empty").wait_for()
+    assert not history_requests and page.locator("#input").evaluate("e => e === document.activeElement")
+    state.update(rev=3, active=1)
+    page.evaluate("sync()")
+    assert page.is_visible("#empty") and not history_requests
+    snapshot("new-chat")
+    page.keyboard.press("Control+k")
+    page.fill("#filter", "无结果")
+    page.get_by_text("没有匹配的对话", exact=False).wait_for()
+    page.fill("#filter", "示例")
+    assert page.locator("#matches mark").count() == 2
+    snapshot("search")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    page.locator("#messages article.assistant").wait_for()
+    assert page.inner_text("#threads .selected") == "示例"
+    page.click("#new")
+    page.locator("#empty").wait_for()
+    page.set_viewport_size({"width": 390, "height": 760})
+    snapshot("narrow")
+    page.click("#menu")
+    page.click("#find")
+    page.fill("#filter", "codex")
+    page.click("#matches button")
+    page.locator("#messages article.assistant").wait_for()
+    assert not page.is_visible("#side") and page.title().startswith("Codex")
+    page.set_viewport_size({"width": 1360, "height": 800})
+    page.reload()
+    page.locator("#empty").wait_for()
     page.click("#settings")
     page.click("#providerList button")
     assert page.locator("#providerUrl").evaluate("element => element.readOnly")
@@ -240,8 +296,13 @@ with sync_playwright() as p:
     page.click("#chooser")
     page.click('button[title="gpt-other"]')
     assert page.is_enabled("#send")
+    page.click("#send")
+    page.locator("article.user").wait_for()
+    assert holds[0].request.post_data_json["id"] == 0
+    holds.pop().fulfill(status=502, json={"error": "429"})
+    page.locator("#empty").wait_for()
     assert not errors, errors
     print(
-        "PASS Edge offline interactions: model, draft during reply, failure, preview, confirmation, export, provider add/edit/delete"
+        "PASS Edge offline interactions: blank startup, search, sidebar, model, draft during reply, failure, preview, confirmation, export, provider add/edit/delete"
     )
     browser.close()

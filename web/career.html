@@ -13,15 +13,18 @@
     <script defer src="/career-tools.js"></script>
   </head>
   <body>
-    <aside>
-      <a href="/#tasks" class="back">任务与记忆 ↗</a>
-      <a href="/" class="back"><i data-icon="back"></i>个人助手</a>
-      <button id="new" class="solid"><i data-icon="plus"></i>新建练习</button>
+    <button id="veil" aria-label="关闭导航" hidden></button>
+    <aside id="side">
+      <div class="brand">
+        <a id="home" href="/" title="返回个人助手"><svg class="cloud-wing" viewBox="0 0 64 64" aria-hidden="true"><g id="homeMark"><path d="M4 15C18 14 25 19 33 27L20 39Q11 34 4 15Z"/><path d="M9 49C25 46 28 15 61 8C57 21 49 30 34 37C42 36 48 34 54 30C49 43 36 53 20 53Q13 53 9 49Z"/></g></svg><span>个人助手</span></a>
+        <button id="hide" class="ghost" aria-label="收起侧栏" title="收起侧栏"><i data-icon="panel"></i></button>
+      </div>
+      <button id="new"><i data-icon="plus"></i>新建练习</button>
       <section class="tool-links" aria-label="求职工具">
         <button id="accounts"><i data-icon="person"></i>账号与登录</button>
         <button id="research"><i data-icon="glass"></i>面经与面试计划</button>
-        <button id="profile"><i data-icon="person"></i>求职资料库</button>
-        <button id="apply"><i data-icon="case"></i>实习投递</button>
+        <button id="profile"><i data-icon="folder"></i>求职资料库</button>
+        <button id="apply"><i data-icon="send"></i>实习投递</button>
         <button id="internships"><i data-icon="case"></i>官网实习岗位</button>
         <button id="boss"><i data-icon="bubble"></i>BOSS 求职助手</button>
       </section>
@@ -37,30 +40,31 @@
         <div>资料保存在本机<small>调用模型前可预览发送内容</small></div>
       </div>
     </aside>
-    <dialog id="tools" aria-labelledby="toolsTitle">
-      <div class="row tool-title">
-        <h2 id="toolsTitle"></h2>
-        <button id="toolsClose" class="ghost" aria-label="关闭工具">✕</button>
-      </div>
-      <div id="toolStatus" role="status" hidden></div>
-      <div id="toolBody"></div>
-    </dialog>
     <main>
       <header>
-        <strong><i data-icon="case"></i>求职助手</strong>
+        <div class="page-title">
+          <button class="ghost" id="menu" aria-label="展开侧栏" aria-controls="side"><i data-icon="panel"></i></button>
+          <strong>求职助手</strong>
+        </div>
         <ol id="steps">
           <li>准备资料</li>
           <li>岗位匹配</li>
           <li>模拟面试</li>
           <li>复盘</li>
         </ol>
+        <button id="toolsClose" hidden><i data-icon="back"></i>返回练习</button>
       </header>
-      <div class="wrap">
+      <section id="tools" class="wrap" aria-labelledby="toolsTitle" hidden>
+        <h1 id="toolsTitle"></h1>
+        <div id="toolStatus" role="status" hidden></div>
+        <div id="toolBody"></div>
+      </section>
+      <div class="wrap" id="practice">
         <div id="message" role="status" hidden></div>
         <section id="setup">
           <div class="row hero">
             <div>
-              <h1>准备一场模拟面试</h1>
+              <h1><svg class="cloud-wing" viewBox="0 0 64 64" aria-hidden="true"><use href="#homeMark"/></svg>准备一场模拟面试</h1>
               <p>从目标岗位和你的经历中，找出值得练习的问题。</p>
             </div>
             <button id="example"><i data-icon="spark"></i>试用示例</button>
@@ -83,7 +87,7 @@
                   id="job"
                   required
                   maxlength="6000"
-                  placeholder="粘贴岗位描述（JD）&#10;&#10;建议包括工作职责、技能要求、工作地点和实习时间。"
+                  placeholder="粘贴岗位描述（JD），包括职责、技能、地点和实习时间。"
                   aria-label="岗位描述"
                 ></textarea>
                 <div class="row foot">
@@ -106,7 +110,7 @@
                   id="resume"
                   required
                   maxlength="12000"
-                  placeholder="粘贴简历，或从下方导入文件&#10;&#10;建议保留项目职责、验证结果和可到岗时间。请移除不必要的个人信息。"
+                  placeholder="粘贴或导入简历，保留项目职责、验证结果和可到岗时间。请移除不必要的个人信息。"
                   aria-label="简历正文"
                 ></textarea>
                 <div class="row foot">

@@ -134,6 +134,7 @@ def create_app(
                 "/career.css": "career.css",
                 "/github.js": "github.js",
                 "/style.css": "style.css",
+                "/shell.css": "shell.css",
             }[r.path]
         )
 
@@ -326,6 +327,7 @@ def create_app(
         "/providers.js",
         "/github.js",
         "/style.css",
+        "/shell.css",
     ):
         app.router.add_get(path, asset)
     for path, handler in {

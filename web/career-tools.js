@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const dialog = $('tools'),
+  const panel = $('tools'),
     body = $('toolBody'),
     status = $('toolStatus');
   const titles = {
@@ -19,13 +19,15 @@
     status.hidden = !text;
     status.textContent = text;
     status.className = ok ? 'good' : '';
-    if (text) dialog.scrollTop = 0;
+    if (text) window.scrollTo(0, 0);
   }
   async function operate(fn) {
     if (pending) return;
     pending = true;
     notice();
-    const controls = [...body.querySelectorAll('input,select,button,textarea')].filter(
+    const controls = [...document.querySelectorAll(
+      '#toolBody :is(input, select, button, textarea), #side button:not(#hide), #toolsClose',
+    )].filter(
       (n) => !n.disabled,
     );
     controls.forEach((n) => (n.disabled = true));
@@ -84,84 +86,30 @@
   function heading(title, tip) {
     return box('tool-heading', el('h3', title), el('p', tip));
   }
-  function accountForm(data, record, site) {
+  function editAccount(data, record) {
     notice();
-    body.replaceChildren();
-    const preset = select('平台', [...Object.keys(data.portals), '其他公司']);
-    const company = input('公司名称', '填写公司名称', 40),
-      url = input('官网入口', 'https://…', 260),
-      alias = input('账号别名', '如 个人校招', 36);
-    const identifier = input(
-      '手机号或邮箱',
-      record?.masked ? '留空保留 ' + record.masked : '选填，保存后默认遮盖',
-      120,
-    );
+    const alias = input('账号别名', '如 个人求职', 36);
+    const identifier = input('手机号或邮箱', record.masked ? '留空保留 ' + record.masked : '选填，保存后默认遮盖', 120);
     const method = select('登录方式', data.methods);
-    const update = () => {
-      const key = preset.value;
-      const fixed = Object.hasOwn(data.portals, key);
-      company.readOnly = url.readOnly = fixed;
-      company.value = fixed ? key : '';
-      url.value = fixed ? data.portals[key] : '';
-    };
-    preset.value = record
-      ? Object.hasOwn(data.portals, record.site)
-        ? record.site
-        : '其他公司'
-      : site || 'BOSS 直聘';
-    preset.onchange = update;
-    update();
-    if (record) {
-      preset.disabled = company.readOnly = url.readOnly = true;
-      company.value = record.site;
-      url.value = record.url;
-      alias.value = record.alias;
-      method.value = record.method;
-    }
-    const save = action(
-      '保存账号',
-      async () => {
-        if (!alias.value.trim() || !company.value.trim() || !url.value.trim())
-          throw Error('请填写公司名称、官网入口和账号别名。');
-        if (
-          preset.value === '其他公司' &&
-          !(await confirmView(
-            '核对招聘官网',
-            '自定义网址由你提供。请确认它来自公司的官方招聘导航。',
-            el('p', url.value),
-            '已核对',
-          ))
-        )
-          return;
-        const result = await list('accounts', {
-          op: 'save',
-          ...prefix(record),
-          url: url.value.trim(),
-          site: company.value.trim(),
-          alias: alias.value.trim(),
-          method: method.value,
-          identifier: identifier.value.trim() || (record ? null : ''),
-        });
-        accounts(result);
-        notice('已保存到当前 Windows 账号的加密文件。', true);
-      },
-      'solid',
-    );
-    body.append(
-      heading(
-        record ? '编辑账号' : '添加账号',
-        '仅保存登录提示，不要在任何字段填写密码、验证码或带登录令牌的链接。',
-      ),
-      pair(field('平台', preset), field('公司名称', company)),
-      field('官网入口', url),
+    alias.value = record.alias;
+    method.value = record.method;
+    body.replaceChildren(
+      heading(record.site + ' · 账号信息', '仅保存登录提示。请勿填写密码或验证码。'),
       pair(field('账号别名', alias), field('登录方式', method)),
       field('手机号或邮箱（可选）', identifier),
       buttons(
         action('返回列表', () => accounts(data)),
-        save,
+        action('保存账号', async () => {
+          if (!alias.value.trim()) throw Error('请填写账号别名。');
+          accounts(await list('accounts', {
+            op: 'save', ...prefix(record), site: record.site, url: record.url,
+            alias: alias.value.trim(), method: method.value, identifier: identifier.value.trim() || null,
+          }));
+          notice('账号信息已保存到本机。', true);
+        }, 'solid'),
       ),
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
 
   function siteForm(data, record, name = '', address = '') {
@@ -237,7 +185,7 @@
       ),
       hints,
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
 
   function findCompanies(data) {
@@ -352,7 +300,7 @@
       ),
       results,
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
   async function launch(site, url, account, refresh = true) {
     const next = await list('accounts', {
@@ -371,113 +319,95 @@
     );
   }
   function accounts(data) {
+    const previousSearch = body.querySelector('[aria-label="筛选官网"]')?.value || '';
     portals = data.portals;
-    body.replaceChildren(
-      buttons(
-        action('＋ 添加官网', () => siteForm(data), 'solid'),
-        action('从 BOSS 找公司', () => findCompanies(data), 'primary'),
-        action('＋ 添加账号', () => accountForm(data)),
-      ),
-      heading(
-        '我的账号 · ' + data.rows.length,
-        '每个账号使用独立 Edge 资料。首次手动登录，以后优先沿用网站会话，过期需重新验证。',
-      ),
-    );
-    dialog.scrollTop = 0;
-    if (!data.rows.length)
-      body.append(el('p', '点击下方「独立登录」会自动建立首个账号，无需填写手机号或密码。', 'panel'));
-    const search = input('筛选官网', '筛选公司、方向或域名', 60);
+    const search = input('筛选官网', '搜索公司、方向或域名', 60);
+    search.type = 'search';
+    search.value = previousSearch;
     const catalog = box('site-catalog');
-    for (const r of data.rows) {
-      const menu = buttons(action('继续登录 ↗', () => launch(r.site, r.url, r), 'primary'));
-      if (r.masked)
-        menu.append(
-          action('复制账号', async () =>
-            copy((await list('accounts', { op: 'copy', ...prefix(r), confirmed: true })).identifier),
-          ),
-        );
-      menu.append(
-        action('编辑', () => accountForm(data, r)),
-        action('移除', async () => {
-          if (
-            await confirmView(
-              '移除本机记录？',
-              '请先在独立窗口退出网站。移除不会注销账号或清理 Edge 资料，重新添加将使用新目录。',
-              el('p', r.site + ' · ' + r.alias),
-              '移除记录',
-            )
-          )
-            accounts(await list('accounts', { op: 'remove', ...prefix(r), confirmed: true }));
-        }),
-      );
-      body.append(
-        box(
-          'portal-row',
-          box(
-            '',
-            el('b', r.site + ' · ' + r.alias),
-            el('small', r.method + ' ' + r.masked + ' · ' + new URL(r.url).hostname),
-          ),
-          menu,
-        ),
-      );
-    }
-    body.append(
-      pair(heading('招聘官网 · ' + Object.keys(portals).length, '岗位开放情况和届别待核对'), search),
-      catalog,
+    const count = el('h3');
+    const empty = el('p', '没有匹配的官网，试试其他关键词。');
+    body.replaceChildren(
+      el('p', '每个官网使用一个独立的 Edge 登录环境。已配置表示本机已建立记录，登录状态请在官网确认。'),
+      box('site-toolbar', buttons(
+        action('＋ 添加官网', () => siteForm(data), 'solid'),
+        action('从 BOSS 找公司', () => findCompanies(data)),
+      ), search),
+      count, catalog, empty,
     );
-    for (const [name, url] of Object.entries(portals)) {
-      const saved = data.sites.find((s) => s.site === name);
-      const info = box(
-        '',
-        el('b', name),
-        el(
-          'small',
-          new URL(url).hostname + ' · ' + (saved ? (saved.source ? '官网已核对' : '手动添加') : '预设'),
-        ),
-      );
-      if (saved?.source)
-        info.append(
-          el('small', saved.directions + ' · ' + saved.checked + ' '),
-          link('BOSS 公开线索 ↗', saved.source),
-        );
-      const menu = buttons();
-      if (saved && !saved.source) menu.append(action('改网址', () => siteForm(data, saved)));
-      if (saved)
-        menu.append(
-          action('移除官网', async () => {
-            if (await confirmView('移除招聘入口？', '移除后可重新添加。', el('p', name), '确认移除'))
-              accounts(await list('accounts', { op: 'dropSite', confirmed: true, ...prefix(saved) }));
-          }),
-        );
-      menu.append(action('添加账号', () => accountForm(data, null, name), 'ghost'));
+    window.scrollTo(0, 0);
+    // 网申或旧版本创建的账号可能没有对应的收藏入口。
+    const entries = new Map(Object.entries(portals).map(([name, url]) => [url, name]));
+    for (const r of data.rows) if (!entries.has(r.url)) entries.set(r.url, r.site);
+    for (const [url, name] of entries) {
+      const saved = data.sites.find((s) => s.url === url);
       const assigned = data.rows.filter((r) => r.url === url);
-      if (assigned.length > 1)
-        menu.append(
-          action('选择账号', () => {
-            dialog.scrollTop = 0;
-            notice('请在上方选择 ' + name + ' 对应的账号。', true);
-          }),
+      const record = assigned.length === 1 ? assigned[0] : null;
+      const conflict = assigned.length > 1;
+      const host = new URL(url).hostname;
+      const info = box('site-name', el('b', name), el('small', host));
+      if (saved?.source)
+        info.append(el('small', saved.directions + ' · ' + saved.checked), link('BOSS 公开线索 ↗', saved.source));
+      const state = el('span', conflict ? '需核对' : record ? '已配置' : '未配置', 'site-state');
+      if (record) state.classList.add('configured');
+      const menu = buttons();
+      const options = el('details', '', 'site-options');
+      const toggle = el('summary', conflict ? '核对记录' : '···');
+      toggle.setAttribute('aria-label', name + ' 更多操作');
+      const items = box('site-actions');
+      options.append(toggle, items);
+      if (!conflict)
+        menu.append(action(record ? '进入官网 ↗' : '首次登录 ↗', () => launch(name, url, record), 'primary'));
+      if (record) {
+        items.append(
+          el('small', record.alias + (record.masked ? ' · ' + record.masked : '')),
+          action('重新登录', () => launch(name, url, record)),
+          action('编辑账号', () => editAccount(data, record)),
         );
-      else
-        menu.append(
-          action(
-            assigned.length ? '继续登录 ↗' : '独立登录 ↗',
-            () => launch(name, url, assigned[0]),
-            'primary',
-          ),
-        );
-      const row = box('portal-row', info, menu);
+        if (record.masked) items.append(action('复制账号', async () =>
+          copy((await list('accounts', { op: 'copy', ...prefix(record), confirmed: true })).identifier)));
+      }
+      for (const r of assigned) {
+        items.append(action(conflict ? '解除绑定 · ' + r.alias + ' ' + r.masked : '解除绑定', async () => {
+          if (await confirmView(
+            '解除本机绑定？',
+            '请先在独立窗口退出网站。解除绑定不会注销网站账号或清除 Edge 资料。下次绑定会使用新的目录。',
+            el('p', r.site + ' · ' + r.alias + ' ' + r.masked), '确认解除',
+          )) accounts(await list('accounts', { op: 'remove', ...prefix(r), confirmed: true }));
+        }, 'danger'));
+      }
+      if (saved && !assigned.length) {
+        if (!saved.source) items.append(action('编辑官网', () => siteForm(data, saved)));
+        items.append(action('移除官网', async () => {
+          if (await confirmView('移除招聘入口？', '移除后可重新添加。', el('p', name), '确认移除'))
+            accounts(await list('accounts', { op: 'dropSite', confirmed: true, ...prefix(saved) }));
+        }, 'danger'));
+      }
+      if (items.childElementCount) menu.append(options);
+      const row = box('portal-row', info, state, menu);
       row.dataset.filter = (name + ' ' + url + ' ' + (saved?.directions || '')).toLowerCase();
       catalog.append(row);
     }
     search.oninput = () => {
-      for (const row of catalog.children)
-        row.hidden = !row.dataset.filter.includes(
-          search.value.trim().toLowerCase().replace('3d重建', '三维重建'),
-        );
+      const term = search.value.trim().toLowerCase().replace('3d重建', '三维重建');
+      let shown = 0;
+      for (const row of catalog.children) {
+        row.hidden = !row.dataset.filter.includes(term);
+        if (!row.hidden) shown++;
+      }
+      empty.hidden = !!shown;
+      count.textContent = '招聘官网 · ' + shown;
     };
+    search.oninput();
   }
+  document.addEventListener('click', (event) => {
+    for (const menu of body.querySelectorAll('.site-options[open]')) {
+      if (!menu.contains(event.target) || event.target.closest('button')) menu.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') body.querySelectorAll('.site-options[open]').forEach(m => m.open = false);
+  });
   function ai(kind, material, caption) {
     const model = picker(),
       out = input('结果', '可编辑生成的内容', 16000, true);
@@ -591,12 +521,12 @@
         box('', el('b', 'BOSS 直聘'), el('p', '在官网完成扫码或验证，回到这里粘贴所选材料。')),
         buttons(
           action(
-            '独立登录 BOSS ↗',
+            '进入 BOSS 直聘 ↗',
             async () => {
               const data = await list('accounts');
               const choices = data.rows.filter((r) => r.url === official);
               if (choices.length > 1) {
-                notice('请在「账号与登录」中选择对应的 BOSS 账号。');
+                notice('请在「账号与登录」中核对旧记录，仅保留一个 BOSS 绑定。');
                 return;
               }
               await launch('BOSS 直聘', official, choices[0], false);
@@ -657,7 +587,7 @@
     $('title').value = title.slice(0, 80);
     $('job').value = text.slice(0, 6000);
     counts();
-    dialog.close();
+    returnToPractice();
     $('title').focus();
   }
 
@@ -839,13 +769,19 @@
     $('toolsTitle').textContent = titles[kind];
     body.replaceChildren();
     notice();
-    if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
+    $('practice').hidden = $('steps').hidden = true;
+    panel.hidden = $('toolsClose').hidden = false;
+    history.replaceState(null, '', '#' + (companies ? 'companies' : kind));
+    for (const key of Object.keys(titles)) {
+      if (key === kind) $(key).setAttribute('aria-current', 'page');
+      else $(key).removeAttribute('aria-current');
+    }
+    if (narrow.matches) sidebar(false);
+    window.scrollTo(0, 0);
     await operate(async () => {
       if (kind === 'profile')
         await profilePanel({
           body,
-          dialog,
           notice,
           action,
           field,
@@ -861,9 +797,9 @@
         });
       else if (kind === 'apply')
         await applicationPanel({
+          operate,
           snippets: () => profilePicker({ action, select, list, buttons, copy, notice }),
           body,
-          dialog,
           notice,
           action,
           link,
@@ -884,18 +820,30 @@
       }
     });
   }
-  for (const key of Object.keys(titles)) $(key).onclick = () => open(key);
-  $('toolsClose').onclick = () => dialog.close();
-  dialog.onclose = () => {
-    if (location.hash === '#' + tab || location.hash === '#companies')
-      history.replaceState(null, '', location.pathname);
-    body.replaceChildren();
+  for (const key of Object.keys(titles)) $(key).onclick = () => {
+    if (tab !== key || !body.childElementCount) return open(key);
+    if (narrow.matches) sidebar(false);
   };
+  function returnToPractice() {
+    if (tab) $(tab).removeAttribute('aria-current');
+    tab = '';
+    panel.hidden = $('toolsClose').hidden = true;
+    $('practice').hidden = $('steps').hidden = false;
+    history.replaceState(null, '', current ? '#' + current.id : location.pathname);
+    body.replaceChildren();
+    window.scrollTo(0, 0);
+  }
+  $('toolsClose').onclick = returnToPractice;
+  $('side').addEventListener('click', (e) => {
+    if (!e.target.closest('#history button, #new')) return;
+    if (tab) returnToPractice();
+    if (narrow.matches) sidebar(false);
+  }, true);
   function fromHash() {
     const initial = location.hash.slice(1);
     if (initial === 'companies') open('accounts', true);
     else if (Object.hasOwn(titles, initial)) open(initial);
   }
   window.addEventListener('hashchange', fromHash);
-  fromHash();
+  careerReady.then(fromHash);
 })();

@@ -10,15 +10,13 @@
 <button id="veil" aria-label="收起侧栏"></button>
 <aside id="side">
   <div class="brand">
-    <button id="home" class="icon" aria-label="个人助手首页" title="新对话"><svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><g id="petal"><path d="M16 16C11 12 10 2.5 16 2.5S21 12 16 16Z"/></g><use href="#petal" transform="rotate(45 16 16)"/><use href="#petal" transform="rotate(90 16 16)"/><use href="#petal" transform="rotate(135 16 16)"/><use href="#petal" transform="rotate(180 16 16)"/><use href="#petal" transform="rotate(225 16 16)"/><use href="#petal" transform="rotate(270 16 16)"/><use href="#petal" transform="rotate(315 16 16)"/></svg></button>
+    <button id="home" aria-label="个人助手首页" title="开启新对话"><svg class="cloud-wing" viewBox="0 0 64 64" aria-hidden="true"><g id="homeMark"><path d="M4 15C18 14 25 19 33 27L20 39Q11 34 4 15Z"/><path d="M9 49C25 46 28 15 61 8C57 21 49 30 34 37C42 36 48 34 54 30C49 43 36 53 20 53Q13 53 9 49Z"/></g></svg><span>个人助手</span></button>
+    <button class="icon" id="find" title="搜索对话 (Ctrl+K)" aria-label="搜索对话" aria-keyshortcuts="Control+K" aria-haspopup="dialog" aria-controls="searchDialog"><i data-i="search"></i></button>
     <button class="icon" id="hide" title="收起侧栏" aria-label="收起侧栏"><i data-i="panel"></i></button>
   </div>
   <div class="primary">
-    <button id="new"><i data-i="write"></i>新对话</button>
-    <button id="find"><i data-i="search"></i>搜索对话<kbd>Ctrl K</kbd></button>
-    <button id="agentOpen"><i data-i="case"></i>任务与记忆</button>
+    <button id="new"><i data-i="newChat"></i>开启新对话</button>
     <button id="careerOpen"><i data-i="case"></i>求职助手</button>
-    <button id="ghOpen"><i data-i="branch"></i>GitHub 同步</button>
     <div id="bridge" hidden><button id="import"><i data-i="codex"></i>从 Codex 导入</button></div>
   </div>
   <h2>最近对话</h2><nav id="threads" aria-label="最近对话"></nav>
@@ -38,6 +36,8 @@
         <button id="more" class="icon" aria-controls="moreList" aria-expanded="false" aria-label="更多选项"><i data-i="dots"></i></button>
         <div class="fly end" id="moreList" hidden>
           <button id="copyThread"><i data-i="copy"></i>复制整段对话</button>
+          <button id="agentOpen"><i data-i="plan"></i>任务与记忆</button>
+          <button id="ghOpen"><i data-i="branch"></i>GitHub 同步</button>
           <button id="preferences"><i data-i="gear"></i>设置</button>
         </div>
       </div>
@@ -48,7 +48,7 @@
     <div id="messages" aria-live="polite"></div>
   </div>
   <footer>
-    <div id="empty"><h1>今天有什么可以帮你的？</h1></div>
+    <div id="empty"><h1><svg class="cloud-wing" viewBox="0 0 64 64" aria-hidden="true"><use href="#homeMark"/></svg>今天有什么可以帮你的？</h1></div>
     <div id="hint" role="status"></div>
     <form id="compose">
       <div class="anchor">
@@ -58,7 +58,7 @@
           <button type="button" id="addCodex"><i data-i="codex"></i>从 Codex 导入对话</button>
         </div>
       </div>
-      <textarea required id="input" maxlength="8000" aria-label="消息" placeholder="有问题，尽管问" rows="1"></textarea>
+      <textarea required id="input" maxlength="8000" autocomplete="off" aria-label="消息" placeholder="有问题，尽管问" rows="1"></textarea>
       <button id="send" aria-label="发送" title="发送" disabled><i data-i="arrow"></i></button>
     </form>
     <input type="file" hidden id="textFile" accept=".md,.txt,.csv,.json,.log">
@@ -69,9 +69,11 @@
   <small id="note">个人助手也可能会犯错。请核查重要信息。</small>
 </section>
 </main>
-<dialog id="searchDialog">
-  <div class="searchbar"><i data-i="search"></i><input type="search" id="filter" placeholder="搜索对话标题" aria-label="搜索对话标题"><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
-  <div id="matches"></div>
+<dialog id="searchDialog" aria-label="搜索对话">
+  <div class="searchbar"><i data-i="search"></i><input type="search" id="filter" placeholder="搜索对话标题" aria-label="搜索对话标题" autocomplete="off" role="combobox" aria-controls="matches" aria-expanded="true" aria-autocomplete="list"><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <div id="matchLabel" role="status"></div>
+  <div id="matches" role="listbox" aria-labelledby="matchLabel"></div>
+  <div class="searchTips"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></div>
 </dialog>
 <dialog id="ghPanel" aria-labelledby="ghTitle">
   <button class="icon close" aria-label="关闭"><i data-i="x"></i></button>

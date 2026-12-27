@@ -68,7 +68,7 @@ def check(folder, url):
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge", headless=True)
-        page = browser.new_page(viewport={"width": 1360, "height": 820})
+        page = browser.new_page(viewport={"width": 1360, "height": 820}, color_scheme="light")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_default_timeout(5000)
@@ -82,9 +82,48 @@ def check(folder, url):
                     path=str(Path(os.environ["PA_UI_SHOTS"]) / ("career-" + tag + ".png"))
                 )
 
-        page.goto(url + "/career")
+        page.goto(url + "/")
+        page.locator("#careerOpen").wait_for()
+        def sidebar_style(p):
+            return p.evaluate("""() => ['#side', '#home', '#new'].map(id => {
+              const style = getComputedStyle(document.querySelector(id));
+              return [style.backgroundColor, style.color, style.width, style.height, style.fontFamily];
+            })""")
+
+        def brand(p):
+            return p.locator("#homeMark path").evaluate_all(
+                "paths => paths.map(el => [el.getAttribute('d'), getComputedStyle(el).fill])"
+            )
+
+        home = sidebar_style(page)
+        with page.expect_popup() as popup:
+            click("求职助手")
+        chat, page = page, popup.value
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_default_timeout(6000)
         page.locator("#jobs option").first.wait_for(state="attached")
+        assert not page.locator('a[href="/#tasks"]').count()
+        career = sidebar_style(page)
+        assert home[0][:3] == career[0][:3] and home[2][:2] == career[2][:2]
+        assert home[1][-1] == career[1][-1]
+        daytime = brand(page)
+        assert daytime == brand(chat) and len(daytime) == 2 and daytime[0][1] != daytime[1][1]
+        for screen in (chat, page):
+            assert screen.locator('h1 use[href="#homeMark"]').first.evaluate("el => el.getBBox().width > 0")
         snap("setup")
+        page.fill("#title", "未保存练习")
+        click("收起侧栏")
+        assert not page.is_visible("#side")
+        click("展开侧栏")
+        click("账号与登录")
+        assert page.is_visible("#side") and not page.is_visible("#practice")
+        assert not page.locator("dialog[open]").count()
+        page.locator("#accounts[aria-current=page]").wait_for()
+        click("面经与面试计划")
+        page.get_by_label("公开岗位关键词").wait_for()
+        click("返回练习")
+        assert page.input_value("#title") == "未保存练习"
+        page.fill("#title", "")
         click("求职资料库")
         click("＋ 新增资料")
         page.get_by_label("资料标题", exact=True).fill("技术方向 · 示例")
@@ -102,14 +141,14 @@ def check(folder, url):
         page.locator("#approve").wait_for()
         page.keyboard.press("Escape")
         click("返回资料库")
-        click("关闭工具")
+        click("返回练习")
         click("实习投递")
         click("查找实习岗位")
         page.get_by_text("后端实习生", exact=True).wait_for()
         snap("apply")
-        click("关闭工具")
+        click("返回练习")
         click("账号与登录")
-        page.get_by_role("button", name="独立登录 ↗").first.wait_for()
+        page.get_by_role("button", name="首次登录 ↗").first.wait_for()
         click("＋ 添加官网")
         page.get_by_label("官网公司名", exact=True).fill("示例公司")
         page.get_by_label("招聘地址", exact=True).fill("https://career.example.org/")
@@ -131,28 +170,69 @@ def check(folder, url):
         official = page.get_by_role("link", name="BOSS 公开线索 ↗").first
         assert "noopener" in official.get_attribute("rel")
         page.get_by_label("筛选官网", exact=True).fill("")
-        click("独立登录 ↗")
-        page.locator("#toolBody").get_by_text("BOSS 直聘 · 个人求职", exact=True).wait_for()
-        click("继续登录 ↗")
-        page.get_by_text("已请求打开", exact=False).wait_for()
-        click("移除")
-        click("移除记录")
-        page.locator("#toolBody").get_by_text("BOSS 直聘 · 个人求职", exact=True).wait_for(state="hidden")
+        boss = page.locator(".site-catalog .portal-row").filter(has=page.get_by_text("BOSS 直聘", exact=True))
+        assert boss.count() == 1
+        boss.get_by_text("首次登录 ↗").click()
+        boss.get_by_text("已配置").wait_for()
+        assert "添加账号" not in page.inner_text("#toolBody") and "我的账号" not in page.inner_text("#toolBody")
         snap("accounts")
-        click("＋ 添加账号")
+        page.get_by_label("筛选官网", exact=True).fill("BOSS")
+        boss.get_by_text("进入官网 ↗").click()
+        page.get_by_text("已请求打开", exact=False).wait_for()
+        assert page.get_by_label("筛选官网", exact=True).input_value() == "BOSS"
+        page.get_by_label("筛选官网", exact=True).fill("")
+        boss.locator("summary").click()
+        click("编辑账号")
         page.get_by_label("账号别名", exact=True).fill("测试校招")
         page.get_by_label("手机号或邮箱", exact=True).fill("138" + "00000000")
         click("保存账号")
-        page.get_by_text("BOSS 直聘 · 测试校招", exact=True).wait_for()
+        page.get_by_text("账号信息已保存", exact=False).wait_for()
         assert "138" + "00000000" not in page.locator("#toolBody").inner_text()
-        click("编辑")
-        page.get_by_label("账号别名", exact=True).fill("实习示例")
-        click("保存账号")
-        page.get_by_text("BOSS 直聘 · 实习示例", exact=True).wait_for()
-        click("移除")
-        click("移除记录")
-        page.get_by_text("已保存到当前", exact=False).wait_for(state="hidden")
-        click("关闭工具")
+        chat.click("#settings")
+        chat.select_option("#theme", "dark")
+        page.wait_for_selector("html[data-dark]")
+        assert brand(page) == brand(chat) and brand(page) != daytime
+        snap("dark")
+        page.set_viewport_size({"width": 390, "height": 760})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        snap("narrow")
+        click("展开侧栏")
+        click("求职资料库")
+        assert not page.is_visible("#side")
+        click("展开侧栏")
+        click("账号与登录")
+        page.set_viewport_size({"width": 1360, "height": 820})
+        chat.select_option("#theme", "light")
+        page.wait_for_selector("html:not([data-dark])")
+        page.reload()
+        boss.get_by_text("已配置").wait_for()
+        snap("directory")
+        def legacy_accounts(route):
+            if route.request.post_data_json["action"] != "career.accounts":
+                return route.continue_()
+            res = route.fetch()
+            payload = res.json()
+            rows = payload["result"]["rows"]
+            rows.append(dict(rows[0], id="legacy", alias="旧记录"))
+            route.fulfill(response=res, json=payload)
+
+        page.route("**/v1/invoke", legacy_accounts)
+        page.reload()
+        boss.get_by_text("需核对").wait_for()
+        assert boss.count() == 1 and not boss.get_by_text("进入官网 ↗").count()
+        boss.get_by_text("核对记录").click()
+        boss.get_by_text("解除绑定 · 旧记录", exact=False).wait_for()
+        page.unroute("**/v1/invoke", legacy_accounts)
+        page.reload()
+        boss.get_by_text("已配置").wait_for()
+        boss.locator("summary").click()
+        click("解除绑定")
+        page.keyboard.press("Escape")
+        boss.get_by_text("已配置").wait_for()
+        boss.locator("summary").click()
+        click("解除绑定")
+        click("确认解除")
+        boss.get_by_text("首次登录 ↗").wait_for()
         click("BOSS 求职助手")
         click("从资料库选取")
         click("加入简历要点")
@@ -169,7 +249,7 @@ def check(folder, url):
         page.get_by_label("记录职位", exact=True).fill("研发实习")
         click("添加到看板")
         page.get_by_text("示例 · 研发实习", exact=True).wait_for()
-        click("关闭工具")
+        click("返回练习")
         for key in ("面经与面试计划", "官网实习岗位"):
             click(key)
             page.get_by_label("公开岗位关键词", exact=True).fill("开发")
@@ -178,7 +258,7 @@ def check(folder, url):
             click("定制面试计划" if key == "面经与面试计划" else "合并去重并筛选")
             click("确认发送")
             page.get_by_role("button", name="复制结果").wait_for()
-            click("关闭工具")
+            click("返回练习")
         click("试用示例")
         doc = io.BytesIO()
         with zipfile.ZipFile(doc, "w") as z:
@@ -199,6 +279,8 @@ def check(folder, url):
         click("保存并匹配")
         page.get_by_text("岗位条件 · 每周到岗", exact=True).first.wait_for()
         snap("match")
+        click("求职资料库")
+        click("返回练习")
         click("开始模拟面试")
         click("模型重新出题")
         click("确认发送")
@@ -227,7 +309,7 @@ def check(folder, url):
         page.get_by_text("复测来源", exact=False).wait_for()
         assert not errors, errors
         browser.close()
-        print("PASS Edge import, match, consent, resume, review, export, retest")
+        print("PASS Edge shared navigation, account reuse, legacy conflicts, import, match, consent, resume, review, export, retest")
 
 
 if __name__ == "__main__":

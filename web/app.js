@@ -5,7 +5,7 @@ const icons={
  case:'M4 7h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Zm4 0V5q0-2 2-2h4q2 0 2 2v2M2 12q10 4 20 0M12 13v3',
  branch:'M6 3v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM18 9c0 6-4 9-9 9',
  panel:'M5 3.5h14Q21.5 3.5 21.5 6v12q0 2.5-2.5 2.5H5Q2.5 20.5 2.5 18V6Q2.5 3.5 5 3.5ZM9 4v16',
- write:'M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M17 3a2.7 2.7 0 0 1 4 4L12 16l-5 1 1-5z',
+ newChat:'M21.5 11.5a9.5 9 0 0 1-13.8 8.47L2.5 21.5l1.53-5.2A9.5 9.5 0 1 1 21.5 11.5ZM12 8v7m-3.5-3.5h7',
  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6',
  codex:'M8 5 2 12l6 7m8-14 6 7-6 7m-3-15-2 16',
  gear:'M9.5 3 10 1.8h4L15 5l2 .9 3-1 2 3.6-2.2 2.4v2.3l2.2 2.3-2 3.6-3-1-2 .9-1 3.2h-4L9 19l-2-.9-3 1-2-3.6L4.2 13V11L2 8.5l2-3.6 3 1L9 5zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z',
@@ -150,18 +150,52 @@ function layout(){$('side').classList.remove('open');$('main').classList.toggle(
 narrow.onchange=layout;layout();
 $('menu').onclick=()=>collapse(false);
 $('hide').onclick=$('veil').onclick=()=>collapse(true);
-function search(){
- const term=$('filter').value.trim().toLowerCase();$('matches').replaceChildren();
- state.threads.filter(t=>t.title.toLowerCase().includes(term)).forEach(t=>{
-  const b=document.createElement('button'),s=document.createElement('span');s.textContent=t.title;b.append(icon('talk',18),s);
-  b.onclick=()=>{$('searchDialog').close();select(t.id).catch(fail)};$('matches').append(b)
- });
- if(!$('matches').childElementCount)$('matches').textContent='没有匹配的对话'
+const filter=$('filter'),matches=$('matches'),searchDialog=$('searchDialog');
+function highlightMatch(row){
+ matches.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected','false');
+ row.setAttribute('aria-selected','true');
+ filter.setAttribute('aria-activedescendant',row.id);
 }
-$('find').onclick=()=>{$('filter').value='';search();$('searchDialog').showModal();$('filter').focus()};
-$('filter').oninput=search;
+function search(){
+ const term=filter.value.trim().toLowerCase();
+ matches.replaceChildren();filter.removeAttribute('aria-activedescendant');
+ for(const t of state.threads){
+  const start=t.title.toLowerCase().indexOf(term);
+  if(start<0)continue;
+  const b=document.createElement('button'),s=document.createElement('span');
+  b.id='match-'+t.id;b.tabIndex=-1;b.title=t.title;b.setAttribute('role','option');
+  if(term){
+   const mark=document.createElement('mark');
+   mark.textContent=t.title.slice(start,start+term.length);
+   s.append(t.title.slice(0,start),mark,t.title.slice(start+term.length))
+  }else s.textContent=t.title;
+  b.append(icon('talk',18),s);
+  b.onpointermove=()=>{if(b.getAttribute('aria-selected')!=='true')highlightMatch(b)};
+  b.onclick=()=>{searchDialog.close();select(t.id).catch(fail)};
+  matches.append(b)
+ }
+ const count=matches.childElementCount;
+ $('matchLabel').textContent=term?(count?'搜索结果 · '+count:'没有匹配的对话，试试其他关键词'):(count?'最近对话':'暂无历史对话');
+ if(count)highlightMatch(matches.firstElementChild);
+ matches.scrollTop=0
+}
+$('find').onclick=()=>{
+ closeMenus();filter.value='';search();searchDialog.showModal();filter.focus()
+};
+filter.oninput=search;
+filter.onkeydown=e=>{
+ if(e.isComposing||e.keyCode===229)return;
+ if(e.key==='Escape'){e.preventDefault();searchDialog.close();return}
+ const row=matches.querySelector('[aria-selected="true"]');
+ if(!row)return;
+ if(e.key==='Enter'){e.preventDefault();row.click();return}
+ if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+ e.preventDefault();
+ const next=e.key==='ArrowDown'?(row.nextElementSibling||matches.firstElementChild):(row.previousElementSibling||matches.lastElementChild);
+ highlightMatch(next);next.scrollIntoView({block:'nearest'})
+};
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){closeMenus();$('side').classList.remove('open')}
+ if(e.key==='Escape'&&!e.defaultPrevented){closeMenus();$('side').classList.remove('open')}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&state&&!document.querySelector('dialog[open]')){e.preventDefault();$('find').click()}
 });
 async function copy(text){
@@ -175,7 +209,7 @@ $('copyThread').onclick=async()=>{
 function controls(){
  const busy=state&&(state.busyThreads?(thread>0&&state.busyThreads.includes(thread))||state.busyThreads.length>=state.capacity:state.busy);
  $('send').disabled=!connected||!(state?.models||[]).includes(model)||busy||loading||sending||choosing||!$('input').value.trim();
- $('chooser').disabled=$('new').disabled=$('home').disabled=$('import').disabled=$('addCodex').disabled=sending||choosing;
+ $('chooser').disabled=$('new').disabled=$('home').disabled=$('find').disabled=$('import').disabled=$('addCodex').disabled=sending||choosing;
  $('export').disabled=$('copyThread').disabled=!thread||sending||loading;
 }
 function insert(text){
@@ -268,7 +302,10 @@ async function sync(){
   state=data;connected=true;$('loading').hidden=true;$('main').hidden=false;
   $('bridge').hidden=!state.desktop;models();$('status').textContent='已连接本机';
   if(!prev||rev!==state.rev||prev.threads[0]?.id!==state.threads[0]?.id){
-   if(!prev)await select(state.threads[0]?.id||0);
+   if(!prev){
+    await select(0);
+    if(!narrow.matches&&!document.querySelector('dialog[open]'))$('input').focus()
+   }
    else if((rev===-1||state.active===thread)&&thread)await select(thread);
    else list();
    rev=state.rev

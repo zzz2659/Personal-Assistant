@@ -3,10 +3,10 @@
   gap: 14px;
   padding: 18px 20px;
   margin: 18px 0 12px;
-  border: 1px solid #cedfd9;
+  border: 1px solid var(--border);
   border-radius: 18px;
-  background: linear-gradient(115deg, #f2faf7, #fafcfb);
-  color: #1f4a40;
+  background: var(--soft);
+  color: var(--ink);
 }
 .speech-panel .row {
   display: flex;
@@ -31,11 +31,11 @@
 .speech-panel input {
   width: 16px;
   height: 16px;
-  accent-color: #166954;
+  accent-color: var(--primary);
 }
 .speech-panel small {
   font-size: 12px;
-  color: #52665e;
+  color: var(--quiet);
 }
 .speech-panel [role='status'] {
   font-size: 14px;
@@ -44,8 +44,8 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #217960;
-  box-shadow: 0 0 0 4px #21796015;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px var(--pale);
 }
 .speech-panel[data-mode='record'] .speech-signal {
   background: #cb452f;
@@ -59,18 +59,18 @@
   min-height: 92px;
 }
 .live-caption {
-  background: white;
-  border: 1px solid #d1e5db;
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: 12px;
   max-height: 7em;
   overflow: auto;
   padding: 11px 14px;
-  color: #155841;
+  color: var(--ink);
   line-height: 1.6;
 }
 .live-caption[data-partial]::before {
   content: '实时字幕 · ';
-  color: #627d70;
+  color: var(--quiet);
   font-size: 13px;
 }
 .speech-panel[data-mode='play']:has(input:checked) .speech-signal {

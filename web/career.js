@@ -1,6 +1,9 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  panel: 'M5 3.5h14Q21.5 3.5 21.5 6v12q0 2.5-2.5 2.5H5Q2.5 20.5 2.5 18V6Q2.5 3.5 5 3.5ZM9 4v16',
+  folder: 'M3 7V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v12H3ZM3 10h18',
+  send: 'M3 10 21 3l-7 18-3-8-8-3ZM11 13 21 3',
   person: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2q0-4 8-4t8 4v2',
   glass: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
   bubble: 'M4 4h16q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 1-2ZM8 9h9M8 13h5',
@@ -24,6 +27,41 @@ for (const e of document.querySelectorAll('[data-icon]')) {
   svg.append(p);
   e.replaceWith(svg);
 }
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const mode = localStorage.getItem('pa.theme') || 'system';
+  document.documentElement.toggleAttribute('data-dark', mode === 'dark' || (mode === 'system' && systemTheme.matches));
+}
+applyTheme();
+systemTheme.onchange = applyTheme;
+window.addEventListener('storage', (event) => {
+  if (event.key === 'pa.theme' || !event.key) applyTheme();
+});
+
+const narrow = matchMedia('(max-width: 890px)');
+function sidebar(open) {
+  $('side').hidden = !open;
+  $('menu').hidden = open;
+  $('veil').hidden = !open || !narrow.matches;
+  document.querySelector('main').inert = !$('veil').hidden;
+  document.body.classList.toggle('collapsed', !open);
+}
+function layout() {
+  sidebar(!narrow.matches && localStorage.getItem('pa.collapsed') !== '1');
+}
+function toggleSidebar(open) {
+  if (!narrow.matches) localStorage.setItem('pa.collapsed', open ? '0' : '1');
+  sidebar(open);
+  $(open ? 'hide' : 'menu').focus();
+}
+$('menu').onclick = () => toggleSidebar(true);
+$('hide').onclick = $('veil').onclick = () => toggleSidebar(false);
+narrow.onchange = layout;
+layout();
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('veil').hidden && !$('confirm').open) toggleSidebar(false);
+});
+
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
   joburl: '目前支持商汤、字节和联影的官方岗位详情链接，请去掉跟踪参数。',
@@ -35,7 +73,7 @@ const errors = {
   incomplete: '请先核对姓名、手机、邮箱和毕业年月。',
   applyerror: '操作中断，请检查官网和表单。若已确认提交，请先核实投递结果。',
   edge: '无法启动独立窗口。请检查 Edge 安装、目录权限和 UserDataDir 策略。',
-  linked: '账号已绑定入口，不能更换站点。请先在原窗口退出并移除关联账号。',
+  linked: '官网已绑定账号。请先在原窗口退出，再解除绑定后修改官网。',
   portal: '请填写公开的 HTTPS 招聘入口，不含查询参数、账号信息或登录令牌。预设平台请使用原始官网地址。',
   query: '搜索只接受公开的公司、岗位和城市关键词，请移除私人信息与特殊符号。',
   vault: '本机加密记录无法读写，请核对当前 Windows 账号及文件权限。',
@@ -88,7 +126,7 @@ async function run(fn) {
   const main = document.querySelector('main');
   main.setAttribute('aria-busy', 'true');
   const controls = [
-    ...document.querySelectorAll('main button,aside button,main textarea,main input,main select'),
+    ...document.querySelectorAll('#practice :is(button, textarea, input, select), aside button:not(#hide)'),
   ].filter((x) => !x.disabled);
   controls.forEach((x) => (x.disabled = true));
   try {
@@ -154,7 +192,7 @@ for (const k of ['resume', 'job']) {
 }
 function navigation() {
   $('history').replaceChildren();
-  if (!lib.sessions.length) $('history').append(el('p', '完成岗位匹配后，可在这里继续练习。'));
+  if (!lib.sessions.length) $('history').append(el('p', '完成岗位匹配后，练习会显示在这里。'));
   for (const s of lib.sessions) {
     const b = btn('', () => openSession(s.id), current?.id === s.id ? 'active' : '');
     b.append(
@@ -587,7 +625,7 @@ async function show(s, top = true) {
   if (top) window.scrollTo(0, 0);
   await library();
 }
-run(async () => {
+const careerReady = run(async () => {
   await library();
   counts();
   steps(0);

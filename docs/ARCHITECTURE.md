@@ -40,12 +40,15 @@ Edge 电脑网页   web/
 
 ## 三条关键路径
 
+聊天首页和求职页共用 [shell.css](../web/shell.css) 的侧栏与主题样式。求职工具由 [career-tools.js](../web/career-tools.js) 在主内容区切换，练习区域在当前页面内保留。对外操作的确认弹窗独立于导航。
+
 **指令到执行**。普通聊天沿用会话服务。`agent.plan` 先识别明确指令，不确定时可预览并确认 `agent.classify`。分类只建议去向。专属助手经 `agent.delegate` 预览后执行。[技能目录](../assistant/adapters/documents/catalog.py) 按需扫描 `skills/{career,research}/<目录>/SKILL.md`，仅加载提示正文。工具另由服务端注册与授权。通用聊天、开发文档 Skill 和 GitHub 同步各有独立入口。
 
 **岗位到面试或投递**。[调度器](../assistant/application/tasks.py) 执行 [refresh 或 shortlist](../assistant/modules/career/workflows.py)。前者查询官网，后者读本机记录。先取岗位并筛选，再按配置处理资料与面试重点。默认并发上限为 2，官网检索同时最多 1 项。单次任务最多依赖 10 个单次任务。后台流程没有填写或投递权限。
 
 - [官网适配器](../assistant/adapters/recruiting) 各自负责列表和解析。公司前缀与官网职位号组成 `job_id`，贯穿岗位、提交尝试、看板、面试、复测与报告。修改导入的岗位内容会解除自动关联。手工记录不猜测归属。
 - [投递流程](../assistant/modules/career/apply.py) 由用户逐岗发起，填写与最终提交分别确认，结果不明保留「待核实」。
+- [账号存储](../assistant/adapters/storage/career_tools.py) 与投递流程按[官网规则](../assistant/domains/career/portals.py)检查重复绑定。规范化公司名相同或完整主机名相同即阻止新建第二条。已有账号保持原编号，网申复核指定账号和已核验网址，不自动合并旧记录。
 - [语音界面](../web/voice.js) 经同源 `/v1/career/stream` 发送本机 16 kHz 单声道音频。X-ASR 给出临时字幕，结束后经 `/v1/career/voice` 校验场次、版本与题号，再由 SenseVoice 校正。提交的文字进入原面试记录与 Markdown 报告。
 
 **存储和外发**。本机用户目录 `%LOCALAPPDATA%\Personal-Assistant` 与源码分离。Windows DPAPI 保护模型凭据、求职资料库、任务和显式记忆。[记忆检索](../assistant/application/memory.py) 在本机按需计算向量。聊天、面试 SQLite 记录及导出含明文。网页只监听回环接口，模型请求、官网读取和 GitHub 发布仍会访问外部服务。

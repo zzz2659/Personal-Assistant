@@ -14,7 +14,7 @@ from assistant.domains.career.applications import (
     parse_resume,
 )
 from assistant.contracts.ports import Failure, string
-from assistant.domains.career.portals import VERIFIED
+from assistant.domains.career.portals import VERIFIED, same_portal
 
 
 class Applications:
@@ -174,9 +174,11 @@ class Applications:
             if not all(profile["fields"][k] for k in ("姓名", "手机", "邮箱", "毕业时间")):
                 raise Failure("incomplete")
             accounts = self.accounts.read()
-            candidates = [r for r in accounts if r["site"] == site]
+            candidates = [r for r in accounts if same_portal(r, site, VERIFIED[site])]
             selected = next((a for a in candidates if a["id"] == b.get("account")), None)
-            if candidates and not selected:
+            if len(candidates) > 1 or bool(candidates or b.get("account")) != bool(selected):
+                raise Failure("conflict")
+            if selected and (selected["site"] != site or selected["url"] != VERIFIED[site]):
                 raise Failure("conflict")
             if not selected:
                 selected = dict(

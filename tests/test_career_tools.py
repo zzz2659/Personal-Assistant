@@ -135,12 +135,11 @@ class Tools(unittest.IsolatedAsyncioTestCase):
             )
             save = dict(op="save", **dest, method="官网扫码", alias="另一个")
             await self.invoke("accounts", dict(save, **key, url="https://other.example.org/"), 409)
-            second = (await self.invoke("accounts", save))["rows"][0]
+            await self.invoke("accounts", save, 400)
             await self.invoke(
-                "accounts",
-                dict(op="launch", confirmed=True, id=second["id"], revision=second["revision"]),
+                "accounts", dict(save, site="其他入口", url="https://jobs.example.org/other"), 400
             )
-            self.assertNotEqual(args[1], launch.call_args.args[0][1])
+            self.assertEqual((await self.invoke("accounts", dict(op="list")))["rows"], [first])
             await self.invoke("accounts", dict(start, confirmed=True), 409)
             self.assertFalse(self.model.calls)
 

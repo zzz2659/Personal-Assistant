@@ -114,9 +114,18 @@ class Actions(unittest.IsolatedAsyncioTestCase):
             )
             page = await context.new_page()
             await page.goto(URL)
-            app.window.context = context
             with patch.object(app.window, "start", AsyncMock()):
+                with self.assertRaises(Failure):
+                    await call("start", account="stale")
+                self.assertEqual(app.accounts.read(), [])
                 await call("start")
+                saved = app.accounts.read()
+                await call("close")
+                with self.assertRaises(Failure):
+                    await call("start")
+                await call("start", account=saved[0]["id"])
+                self.assertEqual(app.accounts.read(), saved)
+            app.window.context = context
             snap = await call("preview")
             self.assertEqual(snap["mode"], "fill")
             self.assertEqual(await page.locator("#person").input_value(), "")

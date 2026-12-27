@@ -45,7 +45,6 @@ function profilePicker({ action, select, list, buttons, copy, notice }, target) 
 
 async function profilePanel({
   body,
-  dialog,
   notice,
   action,
   field,
@@ -145,7 +144,7 @@ async function profilePanel({
       cards,
     );
     render();
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
   function editor(r) {
     const category = select('所属分类', data.groups),
@@ -192,7 +191,7 @@ async function profilePanel({
         ),
       ),
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
   function rewrite(r) {
     const text = input('选中资料', '核对后再发送', 4000, true),
@@ -218,11 +217,11 @@ async function profilePanel({
         '预览改写请求',
       ),
     );
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   }
   search.oninput = max.oninput = group.onchange = () => {
     render();
-    dialog.scrollTop = 0;
+    window.scrollTo(0, 0);
   };
   show();
 }
