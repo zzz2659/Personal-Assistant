@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub 安全同步"
+  short_description: "比较本机与公开版本，检查敏感信息，经授权后用 Git 一次提交并核验"
+  default_prompt: "使用 $github-safe-sync 检查个人助手的 GitHub 待发布改动，先展示差异，不上传。"

@@ -162,3 +162,14 @@ dialog select{background:var(--bg)}
   .picker{max-width:calc(100vw - 60px)}
 }
 @media(max-height:540px){.blank .samples,.blank #note,.blank footer:after{display:none}.blank #empty h1{margin-bottom:12px}}
+#ghPanel{width:min(620px,94vw)}
+#ghTarget{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+#ghFiles{max-height:36vh;overflow:auto;scrollbar-width:thin}
+#ghFiles div{padding:9px 7px;border-top:1px solid var(--line);display:flex;align-items:baseline;gap:12px;font-size:13px;overflow-wrap:anywhere}
+#ghFiles span{flex:none;font-size:12px;background:var(--bubble);border-radius:7px;padding:2px 7px}
+#ghFiles .warning,#ghInfo.error{color:var(--error)}
+#ghPackage{margin-top:16px}
+#ghPath{width:100%;margin-top:5px}
+#ghActions{justify-content:flex-end;flex-wrap:wrap;margin-top:12px;gap:4px}
+#ghActions #ghCheck{margin-right:auto}
+#ghPanel .ghTip{margin:7px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:13px}

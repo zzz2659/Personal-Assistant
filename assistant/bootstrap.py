@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from assistant.adapters.codex import reader
+from assistant.adapters.github import GitHubSync
 from assistant.adapters.hermes.runtime import HermesModel
 from assistant.adapters.deepseek.provider import DeepSeek
 from assistant.adapters.models import ModelRouter
@@ -37,7 +38,11 @@ def build(
         raise ValueError("invalid parallelism")
     folder.mkdir(parents=True, exist_ok=True)
     docs = documents or LocalDocuments(
-        folder, {"common.chat": ROOT / "skills/common/chat/SKILL.md"}
+        folder,
+        {
+            "common.chat": ROOT / "skills/common/chat/SKILL.md",
+            "github": ROOT / "hermes-agent/skills/software-development/github/SKILL.md",
+        },
     )
     deepseek = DeepSeek(folder) if model is None else None
     if model is None:
@@ -51,6 +56,15 @@ def build(
     )
     bridge = Transfer(chat, source or reader, docs)
     actions = Registry()
+    actions.add(
+        Action(
+            "github.sync",
+            "github.plan",
+            GitHubSync(ROOT).invoke,
+            ("operation", "ticket"),
+            ("result",),
+        )
+    )
     actions.add(
         Action(
             "chat.send", "chat", chat.send, ("text", "id", "model", "client_request_id"), ("id",)

@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+ branch:'M6 3v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM18 9c0 6-4 9-9 9',
  panel:'M5 3.5h14Q21.5 3.5 21.5 6v12q0 2.5-2.5 2.5H5Q2.5 20.5 2.5 18V6Q2.5 3.5 5 3.5ZM9 4v16',
  write:'M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M17 3a2.7 2.7 0 0 1 4 4L12 16l-5 1 1-5z',
  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6',
@@ -287,6 +288,9 @@ async function confirmContext(){
 $('input').oninput=()=>{if(!sending)hint();controls()};
 $('compose').onsubmit=async e=>{
  e.preventDefault();controls();
+ if(!sending&&!choosing&&window.routeGitHub?.($('input').value.trim())){
+  $('input').value='';controls();return
+ }
  if($('send').disabled||!await confirmContext()||sending||choosing)return;
  const text=$('input').value.trim();if(!text||sending)return;
  sending=true;generation++;$('input').value='';controls();$('input').focus();

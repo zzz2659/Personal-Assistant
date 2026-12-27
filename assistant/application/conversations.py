@@ -62,9 +62,14 @@ class Conversations:
     async def _turn(self, thread, text, model, key):
         history = self.store.messages(thread, limit=24) if thread else []
         try:
-            reply = await self.model.complete(
-                text, history, model, self.documents.skill("common.chat")
-            )
+            instruction = self.documents.skill("common.chat")
+            if re.match(r"^/github\s+咨询(?:\s|$)", text.strip(), re.I):
+                instruction += "\n" + self.documents.skill("github")
+                instruction += (
+                    "\n当前为 GitHub 流程咨询。只能解释上述官方指南，不能运行命令、读取仓库或宣称已操作。"
+                    "不要索取凭据。用户可在侧栏的 GitHub 同步面板检查和准备更新，实际上传交给 Codex。"
+                )
+            reply = await self.model.complete(text, history, model, instruction)
             if not isinstance(reply, str) or not reply.strip():
                 raise Failure("unknown")
         except Failure:

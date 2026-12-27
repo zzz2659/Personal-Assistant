@@ -3,7 +3,9 @@ from aiohttp import web
 from markdown_it import MarkdownIt
 from assistant.contracts.ports import Failure, integer, string
 
-GRANTS = frozenset({"chat", "codex.read", "codex.copy", "documents.write", "career.compare"})
+GRANTS = frozenset(
+    {"chat", "github.plan", "codex.read", "codex.copy", "documents.write", "career.compare"}
+)
 MARKDOWN = (
     MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table").disable("image")
 )
@@ -77,6 +79,7 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
                 "/": "index.html",
                 "/app.js": "app.js",
                 "/providers.js": "providers.js",
+                "/github.js": "github.js",
                 "/style.css": "style.css",
             }[r.path]
         )
@@ -174,7 +177,7 @@ def create_app(assets, host, chat, bridge, actions, *, deepseek=None, providers=
         app.router.add_post("/v1/providers/{op:discover|save|remove}", change_provider)
     if deepseek is not None:
         app.router.add_post("/v1/deepseek", configure_deepseek)
-    for path in ("/", "/app.js", "/providers.js", "/style.css"):
+    for path in ("/", "/app.js", "/providers.js", "/github.js", "/style.css"):
         app.router.add_get(path, asset)
     for path, handler in {
         "/health": health,

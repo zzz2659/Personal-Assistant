@@ -19,7 +19,7 @@ holds = []
 
 def route(r):
     path = r.request.url.split("9144/")[-1]
-    if path in ("", "app.js", "providers.js", "style.css"):
+    if path in ("", "app.js", "providers.js", "github.js", "style.css"):
         return r.fulfill(path=web / (path or "index.html"))
     if path == "v1/providers":
         return r.fulfill(
@@ -48,6 +48,27 @@ def route(r):
         state["providers"] = [provider]
         state["models"] += ["custom:demo:" + m for m in body["models"]]
         return r.fulfill(json=provider)
+    if path == "v1/invoke":
+        req = r.request.post_data_json
+        assert req["action"] == "github.sync"
+        data = req["input"]
+        result = dict(
+            repo="example/demo",
+            head="e" * 40,
+            ticket="a" * 64,
+            canPrepare=True,
+            ready=1,
+            changes=[dict(path="web/app.js", kind="update")],
+            blocked=[],
+            excluded=12,
+            cacheSeconds=12 if data["operation"] == "check" else None,
+        )
+        if data["operation"] == "prepare":
+            assert data["ticket"] == result["ticket"]
+            result.update(package="mock/packages/sample", count=1)
+        if data["operation"] == "verify":
+            result.update(remaining=[], count=1, verified=True)
+        return r.fulfill(json={"result": result})
     if path == "state":
         return r.fulfill(json=state)
     if path == "send":
@@ -98,6 +119,23 @@ with sync_playwright() as p:
     page.goto("http://127.0.0.1:9144/")
     page.locator("#chooser").wait_for()
     snapshot("welcome")
+    page.fill("#input", "/github")
+    page.click("#send")
+    page.locator("#ghFiles div").wait_for()
+    assert not holds and "web/app.js" in page.inner_text("#ghFiles")
+    assert "远端快照 12 秒前" in page.inner_text("#ghTarget")
+    page.click("#ghPrepare")
+    page.locator("#ghCopy").wait_for()
+    assert "mock/packages" in page.input_value("#ghPath")
+    assert "远端快照" not in page.inner_text("#ghTarget")
+    assert "通过 Git 一次提交" in page.inner_text("#ghPanel")
+    snapshot("github")
+    page.click("#ghVerify")
+    page.get_by_text("内容全部一致", exact=False).wait_for()
+    page.click("#ghPanel .close")
+    page.click("#ghOpen")
+    page.locator("#ghFiles div").wait_for()
+    page.click("#ghPanel .close")
     page.click("#chooser")
     snapshot("picker")
     page.click('button[title="gpt-other"]')

@@ -175,6 +175,23 @@ class Desktop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(export.parent, self.folder / "exports")
         self.assertIn("seen=2 继续", export.read_text(encoding="utf8"))
 
+    async def test_github_skill_and_local_boundary(self):
+        caps = await self.call("/v1/capabilities")
+        self.assertIn("github.sync", [a["name"] for a in caps["actions"]])
+        for body in (
+            {"operation": "push"},
+            {"operation": "init"},
+            {"operation": "prepare"},
+            {"operation": "check", "path": "secret"},
+            {"operation": "verify", "repo": "example/test"},
+        ):
+            await self.call("/v1/invoke", {"action": "github.sync", "input": body}, 400)
+        self.assertFalse(self.model.calls)
+        await self.call("/send", {"text": "/github 咨询 如何审查 PR"})
+        self.assertIn("PR lifecycle", self.model.calls[-1][-1])
+        await self.call("/send", {"text": "普通消息"})
+        self.assertNotIn("PR lifecycle", self.model.calls[-1][-1])
+
     async def test_career_extension(self):
         caps = await self.call("/v1/capabilities")
         self.assertIn("career.compare", [a["name"] for a in caps["actions"]])
