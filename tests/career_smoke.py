@@ -126,9 +126,9 @@ def check(folder, url):
         page.locator("#jobs option").first.wait_for(state="attached")
         assert not page.locator('a[href="/#tasks"]').count()
         assert page.locator('.tool-links button').all_text_contents() == [
-            "账号与登录", "求职资料库", "实习投递", "官网实习岗位", "BOSS 求职助手",
+            "账号与登录", "求职资料库", "实习投递", "BOSS 求职助手",
         ]
-        assert not page.locator("#research").count()
+        assert not page.locator("#research, #internships").count()
         career = sidebar_style(page)
         assert home[0][:3] == career[0][:3] and home[2][:2] == career[2][:2]
         assert home[1][-1] == career[1][-1]
@@ -149,8 +149,11 @@ def check(folder, url):
         page.wait_for_url(url + "/career")
         assert page.is_visible("#practice") and not page.is_visible("#tools")
         assert page.input_value("#title") == "未保存练习"
-        click("官网实习岗位")
-        page.get_by_label("公开岗位关键词").wait_for()
+        page.goto(url + "/career#internships")
+        page.wait_for_url(url + "/career#apply")
+        page.locator("#apply[aria-current=page]").wait_for()
+        page.get_by_role("button", name="查找实习岗位").wait_for()
+        assert not page.get_by_label("公开岗位关键词").count()
         click("返回练习")
         assert page.input_value("#title") == "未保存练习"
         page.fill("#title", "")
@@ -313,14 +316,6 @@ def check(folder, url):
         page.get_by_label("记录职位", exact=True).fill("研发实习")
         click("添加到看板")
         page.get_by_text("示例 · 研发实习", exact=True).wait_for()
-        click("返回练习")
-        click("官网实习岗位")
-        page.get_by_label("公开岗位关键词", exact=True).fill("开发")
-        page.get_by_label("资料包", exact=True).fill("虚构职位及公开说明")
-        page.get_by_label("目标与偏好", exact=True).fill("开发")
-        click("合并去重并筛选")
-        click("确认发送")
-        page.get_by_role("button", name="复制结果").wait_for()
         click("返回练习")
         click("试用示例")
         doc = io.BytesIO()

@@ -17,8 +17,7 @@ ROUTES = (
     (r"模拟面试|语音面试|练习面试|面试复盘|复测", "career.interview", "语音面试与复盘", "/career"),
     (r"BOSS|打招呼|投递进度|回复草稿", SKILLS["boss"], "BOSS 与进度", "/career#boss"),
     (r"求职资料|个人总结|项目经历|资料库|自我介绍", SKILLS["profile"], "求职资料库", "/career#profile"),
-    (r"填表|投递|网申|提交申请|上传简历", "career.apply", "逐岗核对与投递", "/career#apply"),
-    (r"官网检索|官网搜索", SKILLS["internships"], "官网实习检索", "/career#internships"),
+    (r"填表|投递|网申|提交申请|上传简历|官网检索|官网搜索|官网实习岗位", "career.apply", "逐岗核对与投递", "/career#apply"),
     (r"我的任务|任务管理|任务中心|管理记忆|我的记忆|记住", "agent", "任务与记忆", "/#tasks"),
 )
 WORKFLOWS = {"refresh": "查找实习并准备面试", "shortlist": "从本机岗位准备面试"}

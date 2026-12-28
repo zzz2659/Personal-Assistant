@@ -8,12 +8,10 @@
     apply: '实习投递',
     accounts: '账号与登录',
     boss: 'BOSS 求职助手',
-    internships: '官网实习岗位',
   };
   const official = 'https://www.zhipin.com/web/user/';
   let tab = '',
-    pending = false,
-    portals = {};
+    pending = false;
   function notice(text = '', ok = false) {
     status.hidden = !text;
     status.textContent = text;
@@ -177,7 +175,7 @@
                 url: url.value.trim(),
               }),
             );
-            notice('官网已保存，也可在「官网实习岗位」中选择。', true);
+            notice('招聘官网已保存。', true);
           },
           'solid',
         ),
@@ -205,7 +203,6 @@
   }
   function accounts(data) {
     const previousSearch = body.querySelector('[aria-label="筛选官网"]')?.value || '';
-    portals = data.portals;
     const search = input('筛选官网', '搜索公司、方向或域名', 60);
     search.type = 'search';
     search.value = previousSearch;
@@ -221,7 +218,7 @@
     );
     window.scrollTo(0, 0);
     // 网申或旧版本创建的账号可能没有对应的收藏入口。
-    const entries = new Map(Object.entries(portals).map(([name, url]) => [url, name]));
+    const entries = new Map(Object.entries(data.portals).map(([name, url]) => [url, name]));
     for (const r of data.rows) if (!entries.has(r.url)) entries.set(r.url, r.site);
     for (const [url, name] of entries) {
       const saved = data.sites.find((s) => s.url === url);
@@ -453,167 +450,6 @@
     $('title').focus();
   }
 
-  function internships() {
-    const site = select('官网', [...Object.keys(portals).filter((n) => n !== 'BOSS 直聘'), '其他公司']);
-    const company = input('公司关键词', '公司名称', 32),
-      url = input('招聘官网', 'https://…', 260),
-      term = input('公开岗位关键词', '如 Java 后端 北京', 56);
-    const sourceLink = box('tool-buttons'),
-      items = box(''),
-      material = input(
-        '资料包',
-        '加入检索结果，或粘贴从官网核对过的职位详情和链接。',
-        6500,
-        true,
-      );
-    const needs = input(
-      '目标与偏好',
-      '填写筛选条件，如城市、毕业届别、出勤天数。',
-      2600,
-      true,
-    );
-    const update = () => {
-      const preset = Object.hasOwn(portals, site.value);
-      company.value = preset ? site.value : '';
-      url.value = preset ? portals[site.value] : '';
-      company.readOnly = url.readOnly = preset;
-      sourceLink.replaceChildren();
-      if (preset) sourceLink.append(link('招聘官网 ↗', url.value));
-      items.replaceChildren();
-    };
-    site.onchange = update;
-    update();
-    const handoff = action('复制 Codex 检索指令', async () => {
-      if (!company.value.trim() || !term.value.trim()) throw Error('请填写公开公司和岗位关键词。');
-      const instruction =
-        '$career-internships 请联网核对 ' +
-        company.value.trim() +
-        ' · ' +
-        term.value.trim() +
-        ' 的实习岗位，请限定在已核实的招聘官网，按编号去重。' +
-        '请提供可复查的原文链接、时间和适用范围。';
-      if (
-        await confirmView(
-          '复制给 Codex',
-          '只复制到剪贴板，由你决定是否在 Codex 中发送。',
-          el('p', instruction),
-          '复制指令',
-        )
-      )
-        await copy(instruction);
-    });
-    const search = action(
-      '联网检索',
-      async () => {
-        const params = {
-          company: company.value.trim(),
-          site: url.value.trim(),
-          term: term.value.trim(),
-          kind: 'internships',
-          consent: true,
-        };
-        if (!params.company || !params.term || !params.site)
-          throw Error('请补充公司、岗位关键词和招聘官网。');
-        if (
-          !(await confirmView(
-            '确认公开检索',
-            '向必应及 Hermes 搜索组件提交以下公开关键词。不会附带简历、账号或资料包。',
-            el(
-              'p',
-              [
-                params.company,
-                params.term,
-                new URL(params.site).hostname,
-                '实习生招聘',
-              ].join(' · '),
-            ),
-            '开始检索',
-          ))
-        )
-          return;
-        items.replaceChildren();
-        notice('正在检索公开资料…', true);
-        const data = await api('search', params);
-        notice(
-          data.date +
-            ' · ' +
-            (data.partial ? '部分来源不可用。' : '') +
-            (data.rows.length
-              ? '找到 ' + data.rows.length + ' 条去重线索，摘要需要打开原文核对。'
-              : '没有可信的匹配结果。可从官网核对或补充材料，不能据此判断岗位下架。'),
-          true,
-        );
-        const filter = input('筛选检索结果', '在标题和摘要内筛选', 64);
-        const hits = box('');
-        function draw() {
-          hits.replaceChildren();
-          for (const row of data.rows) {
-            if (
-              !(row.title + ' ' + row.summary).toLowerCase().includes(filter.value.trim().toLowerCase())
-            )
-              continue;
-            const text = [
-              params.company + ' · ' + row.label + ' · ' + data.date + ' 检索摘要',
-              row.title,
-              row.url,
-              row.summary,
-            ].join('\n');
-            const add = action('加入资料', () => {
-              if (material.value.includes(row.url)) throw Error('已在资料包中。');
-              if (material.value.length + text.length + 2 > 6500) throw Error('资料较长，请先精简。');
-              material.value = (material.value + '\n\n' + text).trim();
-              add.textContent = '已加入';
-            });
-            const links = buttons(link('核对原文 ↗', row.url), add);
-            links.append(action('带入模拟面试', () => useJob(row.title, text)));
-            hits.append(
-              box(
-                'tool-hit',
-                el('small', row.label + ' · ' + new URL(row.url).hostname),
-                el('b', row.title),
-                el('p', row.summary),
-                links,
-              ),
-            );
-          }
-        }
-        if (data.rows.length) {
-          filter.oninput = draw;
-          draw();
-          items.append(filter, hits);
-        }
-      },
-      'solid',
-    );
-    body.append(
-      heading(
-        '实习生职位检索',
-        '仅保留指定官网域名的结果。可切换公司，多次加入资料再统一筛选。',
-      ),
-      pair(field('官网', site), field('公司', company)),
-      field('招聘官网', url),
-      field('公开岗位关键词', term),
-      box('row', sourceLink, buttons(handoff, search)),
-      items,
-      heading('资料包', '可编辑，不会自动传给模型。切换公司会保留已加入的来源。'),
-      field('来源与内容', material),
-      field('目标与偏好', needs),
-      ai(
-        'internships',
-        () => {
-          if (!needs.value.trim() || !material.value.trim())
-            throw Error('请补充目标条件，筛选岗位还需要来源材料。');
-          return [
-            '公司与岗位 · ' + company.value + ' ' + term.value,
-            '目标与偏好 · ' + needs.value,
-            '资料包',
-            material.value,
-          ].join('\n');
-        },
-        '合并去重并筛选',
-      ),
-    );
-  }
   async function open(kind) {
     if (pending) return;
     window.pauseInterviewVoice?.();
@@ -672,11 +508,6 @@
         },
       });
       else if (kind === 'accounts') accounts(await list('accounts'));
-      else if (kind === 'internships') {
-        portals = (await list('accounts')).portals;
-        if (!lib) await library();
-        internships();
-      }
     });
   }
   for (const key of Object.keys(titles)) $(key).onclick = () => {
@@ -701,6 +532,7 @@
   function fromHash() {
     const initial = location.hash.slice(1);
     if (initial === 'research') returnToPractice();
+    else if (initial === 'internships') open('apply');
     else if (initial === 'companies') open('boss');
     else if (Object.hasOwn(titles, initial)) open(initial);
   }
