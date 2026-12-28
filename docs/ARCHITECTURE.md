@@ -71,7 +71,8 @@ Edge 电脑网页   web/
 - [官网适配器](../assistant/adapters/recruiting) 各自负责列表和解析。公司前缀与官网职位号组成 `job_id`，贯穿岗位、提交尝试、看板、面试、复测与报告。修改导入的岗位内容会解除自动关联。手工记录不猜测归属。
 - [投递流程](../assistant/modules/career/apply.py) 由用户逐岗发起，填写与最终提交分别确认，结果不明保留「待核实」。
 - [账号存储](../assistant/adapters/storage/career_tools.py) 与投递流程按[官网规则](../assistant/domains/career/portals.py)检查重复绑定。规范化公司名相同或完整主机名相同即阻止新建第二条。已有账号保持原编号，网申复核指定账号和已核验网址，不自动合并旧记录。
-- [语音界面](../web/voice.js) 经同源 `/v1/career/stream` 发送本机 16 kHz 单声道音频。X-ASR 给出临时字幕，结束后经 `/v1/career/voice` 校验场次、版本与题号，再由 SenseVoice 校正。提交的文字进入原面试记录与 Markdown 报告。
+- [本地语音界面](../web/voice.js) 经同源 `/v1/career/stream` 发送本机 16 kHz 单声道音频。X-ASR 给出临时字幕，结束后经 `/v1/career/voice` 校验场次、版本与题号，再由 SenseVoice 校正。提交的文字进入原面试记录与 Markdown 报告。
+- **VOICE-02** [电话和视频界面](../web/interview-call.js)通过同源 `POST /v1/career/realtime` 访问[通话服务](../assistant/modules/career/realtime.py)。`status` 与 `configure` 管理专用密钥状态。`preview` 生成五分钟单次确认票据并展示材料，`connect` 绑定场次修订号和通话模式，拒绝视频媒体协商。ModelRouter 的[实时适配器](../assistant/adapters/realtime.py)仅向 OpenAI 官方端点交换 SDP。连接建立后浏览器直接传输语音，每轮由模型进行[语义端点检测](https://developers.openai.com/api/docs/guides/realtime-vad)。浏览器按发言顺序合并异步字幕，`finish` 以原修订号保存本地复盘。无表结构迁移。没有普通聊天、工具执行或招聘平台权限。
 
 **存储和外发**。本机用户目录 `%LOCALAPPDATA%\Personal-Assistant` 与源码分离。Windows DPAPI 保护模型凭据、求职资料库、任务和显式记忆。[记忆检索](../assistant/application/memory.py) 在本机按需计算向量。聊天、面试 SQLite 记录及导出含明文。网页只监听回环接口，模型请求、官网读取和 GitHub 发布仍会访问外部服务。
 

@@ -6,6 +6,8 @@ from assistant.adapters.documents.career import redact, write_report
 from assistant.application.specialists import Team
 from assistant.adapters.documents.catalog import Catalog
 from assistant.adapters.voice import Voice
+from assistant.adapters.realtime import Realtime
+from assistant.modules.career.realtime import InterviewCalls
 from assistant.adapters.streaming import StreamingSpeech
 from assistant.adapters.semantic import LocalVectors
 from assistant.adapters.storage.career_tools import Records
@@ -60,7 +62,9 @@ def build(
     deepseek = DeepSeek(folder) if model is None else None
     if model is None:
         providers = providers or Providers(folder)
-        model = ModelRouter(HermesModel(ROOT, folder, parallelism), deepseek, providers)
+        model = ModelRouter(
+            HermesModel(ROOT, folder, parallelism), deepseek, providers, realtime=Realtime(folder)
+        )
     chat = Conversations(
         store or SQLiteStore(folder),
         model,
@@ -138,6 +142,7 @@ def build(
         scheduler=scheduler,
         boss=boss,
         voice=Voice(ROOT, career),
+        calls=InterviewCalls(career),
         streaming=StreamingSpeech(ROOT, career),
         deepseek=deepseek,
         providers=providers,

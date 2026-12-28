@@ -1,0 +1,375 @@
+.call-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0 24px;
+}
+#interviewCall [hidden] {
+  display: none !important;
+}
+.call-modes .call-option {
+  position: relative;
+  text-align: left;
+  justify-content: start;
+  padding: 22px;
+  gap: 16px;
+  border-radius: 20px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+}
+.call-modes .call-option:hover {
+  background: var(--accent-soft);
+  border-color: var(--wing);
+}
+.call-option b {
+  display: block;
+  font-size: 18px;
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.call-option small {
+  font-weight: 400;
+  line-height: 1.6;
+}
+.call-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+  flex: none;
+}
+.call-icon svg {
+  width: 23px;
+  height: 23px;
+}
+.call-option > svg {
+  margin-left: auto;
+  color: var(--accent);
+}
+.call-local {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.call-local small {
+  flex: 1;
+  min-width: 190px;
+}
+#interviewCall {
+  padding: 0;
+  width: min(690px, 94vw);
+  max-height: 96dvh;
+  border-radius: 24px;
+}
+#interviewCall:has(#callRoom:not([hidden])) {
+  width: min(960px, 96vw);
+  background: #0f2624;
+  color: #fff;
+}
+#interviewCall::backdrop {
+  background: rgba(9, 29, 26, 0.62);
+  backdrop-filter: blur(6px);
+}
+#callSetup {
+  padding: clamp(18px, 4vw, 32px);
+}
+#callSetup h2 {
+  margin: 0;
+  font-size: 23px;
+}
+#callSetup p {
+  line-height: 1.7;
+  margin: 8px 0;
+  color: var(--quiet);
+}
+#callSetup .call-notice {
+  padding: 16px 19px 10px;
+  margin: 16px 0;
+  border-radius: 15px;
+  background: var(--rail);
+}
+#callSetup #callKey {
+  width: 100%;
+}
+#callSetup details {
+  background: none;
+  padding: 13px 2px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+#callSetup pre {
+  max-height: 24vh;
+}
+#callSetup .actions {
+  margin: 16px 0 0;
+  justify-content: end;
+}
+#callSetup #callError {
+  color: var(--error);
+}
+#callRoom {
+  display: grid;
+  grid-template-rows: auto minmax(220px, 1fr) auto auto auto auto;
+  height: min(740px, 94dvh);
+  min-height: 490px;
+  padding: 0 clamp(16px, 3vw, 36px) 20px;
+  background: radial-gradient(ellipse at 50% 35%, #204c45, #102c29 64%, #0f2624);
+}
+.call-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  height: 64px;
+}
+.call-top b {
+  flex: none;
+  font-size: 15px;
+}
+#callTime {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+  color: #c7e9d9;
+}
+#callJob {
+  color: #abc6bc;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.call-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+#interviewer {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  stroke: none;
+  fill: none;
+  overflow: hidden;
+}
+.call-eyes,
+.call-face {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+.call-eyes {
+  animation: call-blink 5.7s infinite;
+}
+.call-face {
+  animation: call-nod 6.7s ease-in-out infinite;
+}
+@keyframes call-blink {
+  0%,
+  50%,
+  54%,
+  100% {
+    transform: scaleY(1);
+  }
+  52% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes call-nod {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(3px) rotate(-1.5deg);
+  }
+  70% {
+    transform: translateY(-2px) rotate(1deg);
+  }
+}
+#selfView {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  border-radius: 16px;
+  overflow: hidden;
+  width: clamp(100px, 22%, 190px);
+  aspect-ratio: 4/3;
+  background: #071914;
+  box-shadow: 0 4px 22px #001b1850;
+}
+#selfCamera {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+#selfView span,
+#callStatus {
+  position: absolute;
+  background: #0c221ed9;
+  bottom: 7px;
+  left: 8px;
+  font-size: 12px;
+  color: #e8fff4;
+  border-radius: 14px;
+  padding: 4px 10px;
+}
+#callStatus {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  padding: 6px 14px;
+  bottom: 12px;
+  left: 0;
+}
+#callStatus::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8ce9bf;
+}
+#phoneHero {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  gap: 16px;
+}
+#phoneHero h2 {
+  color: #f3fff9;
+  font-size: 22px;
+  margin: 15px 0 0;
+}
+.call-orb {
+  display: grid;
+  place-items: center;
+  width: clamp(106px, 17vh, 160px);
+  aspect-ratio: 1;
+  background: linear-gradient(145deg, #f1fff9, #93cdb3);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 16px #a4dfc510,
+    0 0 0 34px #a4dfc508;
+}
+.call-orb .cloud-wing {
+  width: 62%;
+  height: 62%;
+  fill: #134c42;
+}
+#callWave {
+  width: 180px;
+  height: 34px;
+}
+#callCaptions {
+  height: 106px;
+  overflow: auto;
+  width: min(100%, 700px);
+  margin: 10px auto;
+  scrollbar-width: thin;
+  scrollbar-color: #638e82 transparent;
+  padding: 0 6px;
+  color: #effff8;
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+#callCaptions div {
+  margin: 4px 0;
+  display: grid;
+  grid-template-columns: 70px 1fr;
+}
+#callCaptions b {
+  color: #91d4b9;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.9;
+}
+#callControls,
+#callRecovery {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 3vw, 32px);
+  padding-top: 14px;
+  border-top: 1px solid #ffffff24;
+}
+#callRoom button {
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  padding: 2px;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 54px;
+}
+#callRoom button:focus-visible {
+  outline-color: #9ce8c6;
+}
+#callRoom button:hover .call-icon {
+  background: #49635b;
+}
+#callRoom .call-icon {
+  color: #fff;
+  background: #ffffff1c;
+}
+#callRoom [aria-pressed='true'] .call-icon {
+  color: #134436;
+  background: #dbf8ea;
+}
+#callRoom #hangUp .call-icon {
+  background: #d94446;
+}
+#callRoom #hangUp:hover .call-icon {
+  background: #eb5358;
+}
+#callWarning {
+  color: #ffdfb2;
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .call-modes {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .call-modes .call-option {
+    padding: 15px;
+  }
+  #callRoom {
+    padding: 0 12px 12px;
+  }
+  #callCaptions {
+    font-size: 14px;
+    height: 124px;
+  }
+  #callCaptions div {
+    grid-template-columns: 60px 1fr;
+  }
+  #callStatus {
+    font-size: 12px;
+    padding: 4px 8px;
+    max-width: 60%;
+  }
+  #callRoom .call-icon {
+    width: 42px;
+    height: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-eyes,
+  .call-face {
+    animation: none;
+  }
+}

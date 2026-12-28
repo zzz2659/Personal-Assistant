@@ -95,6 +95,7 @@ def create_app(
     scheduler=None,
     boss=None,
     voice=None,
+    calls=None,
     streaming=None,
     deepseek=None,
     providers=None,
@@ -134,6 +135,8 @@ def create_app(
                 "/agent.js": "agent.js",
                 "/agent.css": "agent.css",
                 "/voice.js": "voice.js",
+                "/interview-call.js": "interview-call.js",
+                "/interview-call.css": "interview-call.css",
                 "/mic.js": "mic.js",
                 "/voice.css": "voice.css",
                 "/career-apply.js": "career-apply.js",
@@ -247,6 +250,20 @@ def create_app(
             await ws.close()
         return ws
 
+    async def realtime_interview(r):
+        if not calls or "career.local" not in GRANTS:
+            raise Failure("forbidden")
+        limit = 1024 * 1024
+        if r.content_length is None or r.content_length > limit:
+            raise Failure("large")
+        try:
+            body = await r.clone(client_max_size=limit).json()
+        except (ValueError, TypeError, LookupError):
+            raise Failure("invalid") from None
+        if not isinstance(body, dict):
+            raise Failure("invalid")
+        return web.json_response(await calls.invoke(body))
+
     async def interview_voice(r):
         if not voice or "career.local" not in GRANTS:
             raise Failure("forbidden")
@@ -322,6 +339,7 @@ def create_app(
         app.router.add_post("/v1/deepseek", configure_deepseek)
     app.router.add_get("/v1/career/stream", stream_voice)
     app.router.add_post("/v1/career/voice", interview_voice)
+    app.router.add_post("/v1/career/realtime", realtime_interview)
     app.router.add_post("/v1/career/resume", application_resume)
     app.router.add_post("/v1/career/import", import_material)
     for path in (
@@ -330,6 +348,8 @@ def create_app(
         "/agent.js",
         "/agent.css",
         "/voice.js",
+        "/interview-call.js",
+        "/interview-call.css",
         "/mic.js",
         "/voice.css",
         "/career-apply.js",

@@ -170,6 +170,9 @@ def report(item):
     ]
     if data.get("job_id"):
         parts.append(quote(data["company"] + " · " + data["job_id"]))
+    if data.get("call"):
+        mode = "电话面试" if data["call"] == "phone" else "视频面试"
+        parts.append(f"{mode} · {data['seconds']} 秒 · 自动转写可能有误")
     if parent := data["parent"]:
         parts.extend(
             [
@@ -180,7 +183,12 @@ def report(item):
         )
     parts.append("## 一分钟回顾")
     answered = [(i, t) for i, t in enumerate(data["turns"], 1) if "answer" in t]
-    parts.append(f"已完成 {len(answered)} / {len(data['turns'])} 题。以下线索来自本机规则，不能代替技术核验。")
+    count = (
+        f"已记录 {len(answered)} 轮对话"
+        if data.get("call")
+        else f"已完成 {len(answered)} / {len(data['turns'])} 题"
+    )
+    parts.append(count + "。以下线索来自本机规则，不能代替技术核验。")
     if answered:
         i, t = max(answered, key=lambda pair: pair[1]["feedback"]["evidence"].count("线索「"))
         parts.extend([f"Q{i} · 表达线索", quote(t["feedback"]["evidence"])])
@@ -224,4 +232,6 @@ def report(item):
         )
         if "comment" in t:
             parts.extend(["模型建议（需核实）", quote(t["reviewer"]), quote(t["comment"])])
+    if data.get("closing"):
+        parts.extend(["## 面试官最后发言", quote(data["closing"])])
     return "\n\n".join(parts) + "\n"

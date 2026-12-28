@@ -486,14 +486,7 @@ async function show(s, top = true) {
   if (ready) {
     const pending = d.items.filter((x) => ['待确认', '不符合'].includes(x.status)).length;
     stage.append(
-      box(
-        'panel',
-        el('h2', '面试计划 · 3 道主问题 + 1 次追问'),
-        el(
-          'p',
-          '电脑朗读，麦克风作答。可选连续对话，默认校对后提交。项目经历 → 针对首答追问 → 方案取舍 → 岗位验证。按岗位与简历自拟，未检索公司真题。',
-        ),
-      ),
+      window.interviewModes(s, btn('开始模拟面试', () => step('start'))),
       box(
         'row',
         box(
@@ -501,7 +494,6 @@ async function show(s, top = true) {
           el('h2', '岗位匹配 · ' + pending + ' 项需核对'),
           el('p', '技能词仅作线索，未覆盖的要求请对照原文确认。'),
         ),
-        btn('开始模拟面试', () => step('start'), 'solid'),
       ),
       evidence(d),
     );
@@ -519,7 +511,7 @@ async function show(s, top = true) {
       stage.append(
         box(
           'row hero',
-          el('h2', '面试复盘 · 已答 ' + num + ' / ' + d.turns.length),
+          el('h2', d.call ? (d.call === 'video' ? '视频' : '电话') + '面试复盘 · ' + num + ' 轮 · ' + d.seconds + ' 秒' : '面试复盘 · 已答 ' + num + ' / ' + d.turns.length),
           box(
             'row',
             picker(),
@@ -535,6 +527,7 @@ async function show(s, top = true) {
         ),
       );
       d.turns.forEach((t, i) => stage.append(review(t, i)));
+      if (d.closing) stage.append(details('面试官最后发言', el('p', d.closing)));
     } else if (paused) {
       window.stopVoiceAutomation();
       stage.append(

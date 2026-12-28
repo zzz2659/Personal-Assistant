@@ -3,7 +3,8 @@ from assistant.contracts.ports import Failure
 
 
 class ModelRouter:
-    def __init__(self, gpt, deepseek, providers=None):
+    def __init__(self, gpt, deepseek, providers=None, *, realtime=None):
+        self.realtime = realtime
         self.providers = providers
         self.gpt = gpt
         self.deepseek = deepseek

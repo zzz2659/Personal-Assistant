@@ -44,6 +44,7 @@ git diff --cached --stat
 | BOSS 专用浏览器会话 | `.\engine\Scripts\python.exe -I -B -X utf8 tests/boss_session_smoke.py`。使用 pywin32、psutil、临时 Edge 资料及本机模拟站点，检查登录恢复、跨窗口复用、服务重连、模拟沟通和连续验证停止。真实官网需另行只读验收 |
 | BOSS 登录续筛、每日配额、30 天去重与发送确认 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_boss`。使用模拟适配器、虚构账号与岗位 |
 | 离线语音、虚拟麦克风、语义检索及报告 | `python -B -X utf8 tests/voice_smoke.py` |
+| 电话及视频面试 | `python -B -X utf8 tests/realtime_smoke.py`。两个本机 WebRTC 端点与虚拟设备，外部 HTTP 拦截。检查接通、打断事件、迟到字幕、静音、摄像头隔离、挂断和断线保存。后端回归另含 [test_realtime.py](../tests/test_realtime.py) 的授权和传输模拟。真实音质、延迟与模型权限另验 |
 | 文档脚本及临时仓库钩子 | `python -B -X utf8 skills/project-doc-sync/scripts/test_project_docs.py` |
 
 使用虚构数据和临时目录。真实模型请求、本人登录、真实材料外发或提交需要相应授权。服务代码更新前确认没有正在进行的面试或任务，保留备份和原版本。部署后重新自检并复核受影响入口。失败先停用有问题的功能，依据已验证的备份和版本恢复，避免覆盖用户新资料。

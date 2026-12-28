@@ -98,7 +98,7 @@ def run(folder, base):
         page.get_by_role("link", name="字节跳动 · 后端实习生 ↗").click()
         page.get_by_text("岗位已带入", exact=False).wait_for()
         assert page.input_value("#title") == "后端实习生"
-        page.fill("#label", "示例")
+        assert page.input_value("#label") == "本次练习"
         page.fill("#resume", "我在学校负责后端开发，使用数据库保存订单。")
         click("预览脱敏结果")
         click("保存并匹配")

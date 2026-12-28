@@ -6,9 +6,11 @@
     <title>求职助手 · 个人助手</title>
     <link rel="stylesheet" href="/career.css" />
     <link rel="stylesheet" href="/voice.css" />
+    <link rel="stylesheet" href="/interview-call.css" />
     <link rel="stylesheet" href="/career-boss.css" />
     <script defer src="/voice.js"></script>
     <script defer src="/career.js"></script>
+    <script defer src="/interview-call.js"></script>
     <script defer src="/career-profile.js"></script>
     <script defer src="/career-apply.js"></script>
     <script defer src="/career-boss.js"></script>
@@ -124,7 +126,7 @@
                 </select></label
               >
               <label
-                >反馈时机<select id="mode">
+                >本地练习反馈<select id="mode">
                   <option value="strict">结束后复盘</option>
                   <option value="practice">逐题练习</option>
                 </select></label
@@ -148,6 +150,86 @@
         <section id="stage" hidden></section>
       </div>
     </main>
+    <dialog id="interviewCall" aria-labelledby="callTitle">
+      <section id="callSetup">
+        <div class="row"><h2 id="callTitle"></h2><button id="callClose" class="ghost" aria-label="关闭通话设置">✕</button></div>
+        <p id="callInfo"></p>
+        <div class="call-notice">
+          <b id="callProvider"></b>
+          <p>接通后，以下资料和麦克风语音会发给 OpenAI，按 API 用量计费。通话结束后转写保存在本机，不保存录音。</p>
+          <p id="cameraNote">摄像头默认关闭。开启后仅本人可见，AI 不会看到画面。</p>
+        </div>
+        <details id="callKeyPanel">
+          <summary id="callKeyState"></summary>
+          <p>填写可使用 Realtime 的 OpenAI API 密钥。仅保存在此 Windows 用户的加密存储中，也可设置 OPENAI_API_KEY。</p>
+          <input type="password" id="callKey" placeholder="OpenAI API Key" aria-label="OpenAI API Key" autocomplete="off" maxlength="512"/>
+          <div class="actions"><button id="removeCallKey">移除本机密钥</button><button id="saveCallKey">保存密钥</button></div>
+        </details>
+        <details id="callDisclosure"><summary>查看将发送的面试要求和资料</summary><pre id="callMaterial"></pre></details>
+        <p id="callError" role="alert"></p>
+        <div class="actions"><button id="callStart" class="solid">确认并接通</button></div>
+      </section>
+      <section id="callRoom" hidden>
+        <div class="call-top"><b id="callMode"></b><span id="callJob"></span><time id="callTime">00:00</time></div>
+        <div class="call-scene">
+          <div id="phoneHero">
+            <div class="call-orb"><svg class="cloud-wing" viewBox="0 0 64 64" aria-hidden="true"><use href="#homeMark"/></svg></div>
+            <h2>AI 面试官</h2>
+            <canvas width="360" height="68" id="callWave" aria-hidden="true"></canvas>
+          </div>
+          <svg id="interviewer" viewBox="0 0 640 420" role="img" aria-label="AI 虚拟面试官">
+            <defs>
+              <linearGradient id="roomLight" x2=".85" y2="1"><stop stop-color="#f4eedb"/><stop offset="1" stop-color="#a1c5b5"/></linearGradient>
+              <linearGradient id="coat" x2=".8" y2="1"><stop stop-color="#335d58"/><stop offset="1" stop-color="#123333"/></linearGradient>
+              <linearGradient id="skin" x2=".8" y2=".6"><stop stop-color="#ffe2c5"/><stop offset="1" stop-color="#e9ab88"/></linearGradient>
+            </defs>
+            <rect width="640" height="420" rx="24" fill="url(#roomLight)"/>
+            <path d="M36 0H165V256H36ZM178 0H218V256H178Z" fill="#fffbed" opacity=".7"/>
+            <path d="M0 274H640V420H0Z" fill="#a4bfb2"/>
+            <path d="M481 77H592V219H481Z" stroke="#f5f3e9" stroke-width="9" fill="#78988e"/>
+            <circle cx="541" cy="127" r="26" fill="#ffd392"/>
+            <path d="M486 191l51-42 51 45v20H486Z" fill="#416f64"/>
+            <path d="M77 299Q32 297 14 236Q73 242 93 294Q42 224 92 165Q116 212 98 266Q122 211 169 212Q156 274 103 289L96 321Z" fill="#508775"/>
+            <path d="M47 293H134L119 377H61Z" fill="#e4d9b8"/>
+            <rect x="186" y="233" width="268" height="200" rx="57" fill="#5a726a"/>
+            <path d="M124 420Q138 319 191 299L277 264H363L449 299Q506 319 516 420" fill="url(#coat)"/>
+            <path d="M251 284L320 420L389 284L350 256H290Z" fill="#f8f6eb"/>
+            <path d="M282 210V268Q318 307 358 268V210Z" fill="#d59679"/>
+            <path d="M268 262L218 294L240 320L214 335L291 420H317ZM372 262L422 294L400 320L426 335L349 420H323Z" fill="#49736a"/>
+            <path d="M277 254L320 284L291 321L262 271ZM363 254L320 284L349 321L378 271Z" fill="#fffef6"/>
+            <path d="M215 274Q229 221 214 144Q208 43 307 31Q418 18 426 137Q416 216 433 272L368 258L322 199L272 263Z" fill="#263633"/>
+            <g class="call-face">
+              <ellipse cx="320" cy="139" rx="109" ry="114" fill="#263633"/>
+              <path d="M237 138Q222 110 220 145Q218 181 243 186M403 138Q418 110 420 145Q422 181 397 186" fill="#e5a283"/>
+              <path d="M235 122Q224 47 320 49Q410 48 405 125L397 179Q389 233 332 252Q320 257 308 252Q251 231 243 179Z" fill="url(#skin)"/>
+              <path d="M226 158Q196 21 313 21Q439 20 412 158L398 122Q338 107 307 68Q292 101 243 122Z" fill="#253432"/>
+              <path d="M237 97Q246 37 308 37Q271 50 237 97M328 36Q388 40 401 95Q374 55 328 36" fill="#42544f"/>
+              <path d="M260 143Q276 132 299 141M341 141Q361 132 380 143" fill="none" stroke="#603f36" stroke-width="5" stroke-linecap="round"/>
+              <g class="call-eyes" fill="#352e2a">
+                <path d="M259 163Q277 147 298 162Q277 177 259 163M342 162Q363 147 381 163Q363 177 342 162" fill="#fff5e5"/>
+                <circle cx="280" cy="162" r="8"/><circle cx="360" cy="162" r="8"/>
+                <path d="M258 162Q277 147 298 161M342 161Q363 147 382 162" stroke="#382f2c" stroke-width="3" fill="none"/>
+                <g fill="white"><circle cx="283" cy="159" r="2.5"/><circle cx="363" cy="159" r="2.5"/></g>
+              </g>
+              <path d="M319 162L312 187Q317 191 326 188" stroke="#ca8265" stroke-width="3" fill="none"/>
+              <path d="M296 205Q320 213 344 205Q320 228 296 205" fill="#af554d"/>
+              <ellipse id="callMouth" cx="320" cy="210" rx="16" ry="1.6" fill="#692f30"/>
+              <circle cx="234" cy="188" r="5" fill="#fff4c6"/><circle cx="406" cy="188" r="5" fill="#fff4c6"/>
+            </g>
+          </svg>
+          <div id="selfView" hidden><video id="selfCamera" autoplay playsinline muted></video><span>我 · 仅本机</span></div>
+          <span id="callStatus" role="status"></span>
+        </div>
+        <div id="callCaptions" aria-label="实时字幕"></div>
+        <div id="callControls">
+          <button id="micToggle"></button><button id="camToggle"></button>
+          <button id="hangUp"></button><button id="captionToggle"></button>
+          <button id="playRemote" hidden>开启声音</button>
+        </div>
+        <p id="callWarning" role="alert"></p>
+        <div id="callRecovery" hidden><button id="discardCall">放弃记录</button><button id="retryCall">重新保存</button></div>
+      </section>
+    </dialog>
     <dialog id="confirm">
       <form method="dialog">
         <h2 id="dialogTitle"></h2>
