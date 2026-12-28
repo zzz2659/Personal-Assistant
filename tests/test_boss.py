@@ -2,11 +2,12 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from assistant.contracts.ports import Failure
 from assistant.domains.career.boss import DEFAULT, preferences, shortlist
 from assistant.modules.career.boss import Boss, SITE, URL
 from assistant.adapters.boss import BossEdge, detail, JOBS, CHAT
+from assistant.adapters import boss_reader
 
 
 def card(n, **extra):
@@ -32,7 +33,7 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.edge = self.svc.edge = AsyncMock()
         self.now = "2026-01-01 08:00"
         self.svc.clock = lambda: self.now
-        self.edge.read.return_value = ("模拟账号", [card(i) for i in range(55)])
+        self.edge.read.return_value = ("模拟账号", [card(i) for i in range(55)], False)
         self.state = self.svc.load(self.svc.account())
 
     async def call(self, op, **args):
@@ -147,12 +148,71 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("list"))["issue"], "boss_login")
         self.edge.deliver.assert_not_awaited()
 
+    async def test_login_and_manual_scan(self):
+        self.svc.edge = BossEdge(self.root)
+        with self.assertRaises(Failure):
+            await self.call("login")
+        user = dict(user="模拟账号", redirected=True)
+        item = dict(
+            id="role1", title="Java 实习", company="示例公司", body="Java 实习\n面议\n本科\n示例公司\n上海·浦东"
+        )
+        result = dict(user="模拟账号", cards=[item, item, dict(item, id="bad/link")])
+        with patch.object(
+            boss_reader, "snapshot", AsyncMock(side_effect=[user, user, result])
+        ) as read:
+            await self.call("settings", confirmed=True, settings=dict(DEFAULT, terms="Java"))
+            await self.call("login", confirmed=True)
+            self.assertTrue(self.state["verified"])
+            self.assertFalse(self.state["last"])
+            self.now = "2026-01-01 10:00"
+            await self.svc.tick()
+            self.assertEqual(read.await_count, 1)
+            await self.call("scan", confirmed=True)
+            self.assertEqual([c.args[3] for c in read.await_args_list], ["login", "scan", "scan"])
+            self.assertEqual((self.state["seen"], self.state["added"]), (1, 1))
+            self.assertEqual(self.state["rows"][0]["city"], "上海·浦东")
+            self.assertEqual(self.state["rows"][0]["recruiter"], "")
+            self.assertEqual(await self.svc.invoke({"op": "progress"}), {"result": {}})
+
+    async def test_second_direction_fails(self):
+        self.svc.edge = BossEdge(self.root)
+        found = dict(user="模拟账号", cards=[card(1)])
+        for failure in (dict(user="其他账号", cards=[]), Failure("boss_login")):
+            with patch.object(boss_reader, "snapshot", AsyncMock(side_effect=[found, failure])):
+                with self.assertRaises(Failure):
+                    await self.call("scan", confirmed=True)
+                self.assertFalse((await self.call("list"))["rows"])
+        with patch.object(
+            boss_reader, "snapshot", AsyncMock(side_effect=[found, Failure("boss_page")])
+        ):
+            await self.call("scan", confirmed=True)
+            self.assertEqual(self.state["issue"], "boss_partial")
+            self.assertEqual(self.state["added"], 1)
+
+    async def test_account_change_and_cancel(self):
+        await self.call("scan", confirmed=True)
+        self.svc.edge = BossEdge(self.root)
+        with patch.object(boss_reader, "snapshot", AsyncMock(return_value=dict(user="不同账号"))):
+            with self.assertRaises(Failure) as exc:
+                await self.call("login", confirmed=True)
+            self.assertEqual(exc.exception.code, "boss_account")
+        saved = await self.call("list")
+        self.assertEqual(saved["user"], "模拟账号")
+        self.assertFalse(saved["verified"])
+        with patch.object(
+            boss_reader, "snapshot", AsyncMock(side_effect=Failure("boss_cancelled"))
+        ):
+            with self.assertRaises(Failure):
+                await self.call("scan", confirmed=True)
+        self.assertEqual(len((await self.call("list"))["rows"]), 50)
+        self.assertFalse(self.svc.progress)
+
     async def test_offline_browser(self):
         from playwright.async_api import async_playwright
 
         edge = BossEdge(self.root)
         row = card(1)
-        user = '<div id="header"><div class="nav-figure"><span class="label-name">模拟账号</span></div></div>'
+        user = '<div id="header"><div class="nav-figure"><span class="label-text">模拟账号</span></div></div>'
         fixture = '<div class="job-card-wrapper"><a href="/job_detail/role1.html"><b class="job-name">Java 后端实习</b></a><div class="company-name">示例公司1</div><span class="boss-name">招聘者1</span></div>'
         job = '<div class="job-banner"><h1>Java 后端实习</h1></div><div class="company-name">示例公司1</div><div class="job-boss-name">招聘者1</div><a href="/web/geek/chat">立即沟通</a>'
         chat = """<div class="chat-position">示例公司1<br>Java 后端实习<br>招聘者1</div>
@@ -185,9 +245,8 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
             page.set_default_timeout(1500)
             await page.goto(JOBS)
             edge.open = AsyncMock(return_value=page)
-            who, cards = await edge.read({}, dict(DEFAULT, terms="Java"), "")
+            who = await edge.identify(page)
             self.assertEqual(who, "模拟账号")
-            self.assertEqual([c["id"] for c in cards], ["role1"])
             await page.goto(detail("role1"))
             self.assertEqual(await edge.inspect({}, row, who), ("招聘者1", "Java 后端实习要求"))
             with self.assertRaises(Failure):

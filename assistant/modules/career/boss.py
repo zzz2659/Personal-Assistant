@@ -24,6 +24,10 @@ class Boss:
         self.lock = asyncio.Lock()
         self.ticket = self.worker = None
         self.cancel = False
+        self.progress = {}
+
+    def report(self, stage, index=0, total=0, count=0):
+        self.progress = dict(stage=stage, index=index, total=total, count=count)
 
     def account(self):
         matches = [a for a in self.accounts.read() if same_portal(a, SITE, URL)]
@@ -71,6 +75,9 @@ class Boss:
             alias=a["alias"] if a else "",
             bound=bool(a),
             busy=self.lock.locked(),
+            verified=state.get("verified", ""),
+            added=state.get("added", 0) if date == state["day"] else 0,
+            shown=state["shown"] if date == state["day"] else 0,
             seen=state["seen"] if date == state["day"] else 0,
             rows=[
                 r
@@ -79,30 +86,68 @@ class Boss:
             ]
         )
 
-    async def scan(self, a, state):
-        stamp = self.clock()
-        day = stamp[:10]
-        state.update(attempt=day, issue="interrupted")
-        self.save(state)
+    async def login(self, a, state):
+        self.report("login")
         try:
-            user, cards = await self.edge.read(a, state["settings"], state["user"])
+            user = await self.edge.login(a, state["user"], self.report)
             if self.account() != a:
                 raise Failure("conflict")
+            state.update(user=user, verified=self.clock(), issue="")
+            self.save(state)
+        except Exception as exc:
+            code = exc.code if isinstance(exc, Failure) else "boss_page"
+            state.update(verified="", issue=code)
+            self.save(state)
+            raise Failure(code) from None
+        finally:
+            self.progress = {}
+
+    async def scan(self, a, state, *, interactive=False):
+        stamp = self.clock()
+        day = stamp[:10]
+        state.update(attempt=day, issue="interrupted", added=0)
+        self.save(state)
+        self.report("scan")
+        try:
+            user, cards, partial = await self.edge.read(
+                a, state["settings"], state["user"], interactive=interactive, progress=self.report
+            )
+            if self.account() != a:
+                raise Failure("conflict")
+            if state["user"] and user != state["user"]:
+                raise Failure("boss_account")
+            self.report("matching", count=len(cards))
             if state["day"] != day:
                 state["rows"] = [r for r in state["rows"] if r["status"] != "new"]
                 state["shown"] = 0
-            ranked = shortlist(cards, dict(state["settings"], facts=self.facts(state)), state["rows"], self.board.read())
+            ranked = shortlist(
+                cards,
+                dict(state["settings"], facts=self.facts(state)),
+                state["rows"],
+                self.board.read(),
+            )
             room = max(0, state["settings"]["limit"] - state["shown"])
             for row in ranked[:room]:
                 state["rows"].append(dict(row, status="new", day=day, incoming="", resume=False))
                 state["shown"] += 1
-            state.update(day=day, user=user, last=stamp, seen=len(cards), issue="")
+            state.update(
+                day=day,
+                user=user,
+                last=self.clock(),
+                verified=self.clock(),
+                seen=len(cards),
+                added=min(room, len(ranked)),
+                issue="boss_partial" if partial else "",
+            )
             self.save(state)
         except Exception as exc:
             state["issue"] = exc.code if isinstance(exc, Failure) else "boss_page"
+            if state["issue"] in ("boss_login", "boss_account", "boss_cancelled"):
+                state["verified"] = ""
             self.save(state)
             raise Failure(state["issue"]) from None
         finally:
+            self.progress = {}
             await self.edge.close()
 
     async def tick(self):
@@ -118,6 +163,7 @@ class Boss:
             if (
                 prefs["enabled"]
                 and state["user"]
+                and state["last"]
                 and state["attempt"] != day
                 and now >= prefs["at"]
             ):
@@ -262,6 +308,8 @@ class Boss:
 
     async def invoke(self, body):
         op = body.get("op")
+        if op == "progress":
+            return dict(result=self.progress)
         if op == "stop":
             self.cancel = True
             return dict(result={})
@@ -285,8 +333,10 @@ class Boss:
                 if op == "settings":
                     state["settings"] = preferences(body.get("settings"))
                     self.save(state)
+                elif op == "login":
+                    await self.login(a, state)
                 elif op == "scan":
-                    await self.scan(a, state)
+                    await self.scan(a, state, interactive=True)
                 elif op == "inspect":
                     row = self.find(state, body.get("id"))
                     if row["status"] != "new":

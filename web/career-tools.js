@@ -185,13 +185,56 @@
     window.scrollTo(0, 0);
   }
 
-  async function launch(site, url, account, refresh = true) {
+  async function bossTask(op, revision) {
+    const scanning = op === 'scan';
+    let timer, running = true;
+    const update = async () => {
+      try {
+        const p = await list('boss', {op: 'progress'});
+        if (!running) return;
+        if (p.stage === 'waiting')
+          notice('请在专用 Edge 窗口完成登录或验证。核验成功后窗口会自动关闭' +
+            (scanning ? '，并继续本次筛选。' : '。'), true);
+        if (p.stage === 'reading')
+          notice('正在筛选第 ' + p.index + ' / ' + p.total + ' 个方向，已读取 ' + p.count + ' 个岗位。', true);
+        if (p.stage === 'matching') notice('正在匹配 ' + p.count + ' 个岗位…', true);
+      } catch { /* The foreground request reports connection failures. */ }
+      if (running) timer = setTimeout(update, 1000);
+    };
+    notice(scanning ? '正在核验登录并筛选 BOSS 岗位…' : '正在核验 BOSS 登录，请在专用窗口完成验证。', true);
+    timer = setTimeout(update, 650);
+    try {
+      return await list('boss', {op, revision, confirmed: true});
+    } finally {
+      running = false;
+      clearTimeout(timer);
+    }
+  }
+
+  async function loginBoss() {
+    const choices = (await list('accounts')).rows.filter(r => r.url === official);
+    if (choices.length > 1) throw Error('请先在账号与登录核对旧记录。');
+    if (!choices.length) await list('accounts', {
+      op:'save', site:'BOSS 直聘', url:official, alias:'个人求职', method:'官网验证',
+    });
+    const current = await list('boss');
+    const verified = await bossTask('login', current.revision);
+    notice('BOSS 已登录 · ' + verified.user, true);
+    return verified;
+  }
+
+  async function launch(site, url, account, verify = false) {
+    if (url === official && (!account || verify)) {
+      try { await loginBoss(); }
+      finally { accounts(await list('accounts')); }
+      return;
+    }
     const next = await list('accounts', {
       op: 'launch',
       confirmed: true,
       ...(account ? prefix(account) : { site, url }),
     });
-    if (refresh) accounts(next);
+    accounts(next);
     notice(
       '已请求打开 ' +
         site +
@@ -240,7 +283,7 @@
       if (record) {
         items.append(
           el('small', record.alias + (record.masked ? ' · ' + record.masked : '')),
-          action('重新登录', () => launch(name, url, record)),
+          action('重新登录', () => launch(name, url, record, true)),
           action('编辑账号', () => editAccount(data, record)),
         );
         if (record.masked) items.append(action('复制账号', async () =>
@@ -501,11 +544,7 @@
         });
       else if (kind === 'boss') await bossPanel({
         body, action, buttons, notice, field, input, pair, list, ai, heading, useJob, manualBoss,
-        async login() {
-          const choices = (await list('accounts')).rows.filter(r => r.url === official);
-          if (choices.length > 1) throw Error('请先在账号与登录核对旧记录。');
-          await launch('BOSS 直聘', official, choices[0], false);
-        },
+        login: loginBoss, bossTask,
       });
       else if (kind === 'accounts') accounts(await list('accounts'));
     });

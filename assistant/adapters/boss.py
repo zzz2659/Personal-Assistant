@@ -1,29 +1,15 @@
 """Ordinary visible Edge pages only. Never export authentication or call private APIs."""
 import asyncio
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from assistant.adapters.application_window import Window
 from assistant.contracts.ports import Failure
-from assistant.domains.career.boss import terms
+from assistant.adapters import boss_reader
 
 SITE = "https://www.zhipin.com"
-JOBS = SITE + "/web/geek/jobs"
+JOBS = boss_reader.JOBS
 CHAT = SITE + "/web/geek/chat"
-NAME = "#header .nav-figure .label-name:visible, .nav-figure .user-name:visible, .user-nav .user-name:visible"
-CARDS = ".job-card-wrapper:visible, .job-card-box:visible, .job-list-box .job-card-body:visible"
-READ = r"""nodes => nodes.map(card => {
- const pick = selector => (card.querySelector(selector)?.innerText || '').trim();
- const link = card.querySelector('a[href*="/job_detail/"]') || card.closest('a[href*="/job_detail/"]');
- if (!link || link.origin !== 'https://www.zhipin.com') return null;
- const id = link.pathname.match(/^\/job_detail\/([\w-]+)\.html$/)?.[1];
- if (!id) return null;
- return {id, title:pick('.job-name,.job-title .name').slice(0,100),
- company:pick('.company-name,.company-info .name').slice(0,80),
- city:pick('.job-area,.job-area-wrapper,.job-location').slice(0,50),
- salary:pick('.salary,.job-salary').slice(0,40),
- recruiter:pick('.boss-info .name,.boss-name,.job-card-footer .name,.info-public .name').slice(0,50),
- detail:card.innerText.trim().slice(0,1600)};
-}).filter(Boolean)"""
+NAME = "#header .nav-figure .label-text:visible, #header .nav-figure .label-name:visible, .nav-figure .user-name:visible, .user-nav .user-name:visible"
 BLOCK = "请完成安全验证|滑动验证|访问异常|操作过于频繁|安全校验|请完成验证|登录后继续"
 INBOX = (
     ".chat-conversation .message-item,.message-content .message-item,.chat-message .message-item"
@@ -69,40 +55,13 @@ class BossEdge:
             raise Failure("boss_login")
         return user
 
-    async def read(self, account, prefs, expected):
-        cards = {}
-        for i, query in enumerate([""] + terms(prefs["terms"])):
-            url = JOBS if not query else JOBS + "?city=100010000&query=" + quote(query + " 实习")
-            if not i:
-                page = await self.open(account, url)
-            else:
-                await page.goto(url, wait_until="domcontentloaded", timeout=20000)
-            user = await self.identify(page, expected)
-            expected = user
-            rows = page.locator(CARDS)
-            try:
-                await rows.first.wait_for(timeout=7000)
-            except Exception:
-                if await page.get_by_text(re.compile("暂无相关职位|没有找到相关职位")).first.is_visible():
-                    continue
-                raise Failure("boss_page") from None
-            for _ in range(4):
-                await self.identify(page, expected)
-                batch = await rows.evaluate_all(READ)
-                if not any(r["title"] and r["company"] for r in batch):
-                    raise Failure("boss_page")
-                for r in batch:
-                    if r["company"] and r["title"]:
-                        cards.setdefault(r["id"], r)
-                if len(cards) >= 300:
-                    break
-                n = await rows.count()
-                await rows.last.scroll_into_view_if_needed()
-                try:
-                    await rows.nth(n).wait_for(timeout=1800)
-                except Exception:
-                    break
-        return expected, list(cards.values())
+    async def login(self, account, expected, progress):
+        return await boss_reader.login(self.folder, account, expected, progress)
+
+    async def read(self, account, prefs, expected, *, interactive, progress):
+        return await boss_reader.read_jobs(
+            self.folder, account, prefs, expected, interactive, progress
+        )
 
     async def verify_job(self, page, job, user):
         await self.identify(page, user)

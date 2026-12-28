@@ -42,7 +42,9 @@ Edge 电脑网页   web/
 
 **PROFILE-01** [档案规则](../assistant/domains/career/dossier.py)定义栏目、记录标识和导入合并逻辑。[档案存储](../assistant/adapters/storage/career_profile.py)首次读取旧资料后另存加密档案，保留原文件。旧附件沿用原文件，新附件与选中字段一次写入。导入预览在内存保留十分钟，提交校验档案修订号与勾选范围。投递打开期间禁止更改档案，面试记录保留当次文本快照。BOSS 默认在本机按档案摘要匹配，手动设置的要点优先。
 
-**BOSS-01** 在 [career.boss](../assistant/modules/career/boss.py) 单独注册桌面权限。服务启动时挂载只读筛选时钟，与通用任务和模型工具隔离。[Edge 适配器](../assistant/adapters/boss.py) 使用该账号的独立资料和可见页面，[匹配逻辑](../assistant/domains/career/boss.py) 在本机筛选排序。首次成功核验后每 30 秒检查是否到时，每天最多调度一次。
+**BOSS-01** 在 [career.boss](../assistant/modules/career/boss.py) 单独注册桌面权限。服务启动时挂载只读筛选时钟，与通用任务和模型工具隔离。[Edge 适配器](../assistant/adapters/boss.py) 使用该账号的独立资料和可见页面，[匹配逻辑](../assistant/domains/career/boss.py) 在本机筛选排序。首次成功筛选后每 30 秒检查是否到时，每天最多调度一次。
+
+**BOSS-02** [登录和读取](../assistant/adapters/boss_reader.py)通过[Windows UI Automation](../scripts/boss-read.ps1)核对助手启动的独立 Edge 进程、单标签窗口、官网地址及账号菜单。手动筛选遇到验证时等待本人完成，定时任务直接停止。只读取可见岗位信息，按编号去重，缺失的招聘者和薪资留空。`career.boss` 的 `progress` 返回当前阶段和计数，`login` 单独核验，不会启动定时筛选。
 
 筛选、发送和检查回复共用互斥锁。加密存储按账号编号区分，保留当天配额、岗位、联系记录与最近收到的消息。确认票据有效五分钟，只能使用一次，绑定账号、版本、岗位和原文。逐条发送前先持久化待核实状态，遇中断或结果不明时禁止自动重发。定时器和模型均无权确认消息。
 

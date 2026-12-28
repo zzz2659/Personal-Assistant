@@ -45,7 +45,7 @@ def open_window(folder, uid, url):
     profile = profile_dir(folder, uid)
     exe = edge_path()
     try:
-        subprocess.Popen(
+        return subprocess.Popen(
             [
                 str(exe),
                 f"--user-data-dir={profile}",

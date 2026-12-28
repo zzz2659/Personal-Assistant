@@ -43,6 +43,8 @@ STATUS = {
     "jobpage": 409,
     "applyedge": 409,
     "boss_login": 409,
+    "boss_cancelled": 409,
+    "boss_account": 409,
     "boss_target": 409,
     "boss_page": 409,
     "form": 409,

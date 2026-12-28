@@ -1,7 +1,7 @@
 'use strict';
 
 async function bossPanel({ body, action, buttons, notice, field, input, pair, list, ai,
-                           heading, useJob, manualBoss, login }) {
+                           heading, useJob, manualBoss, login, bossTask }) {
   const load = (op = 'list', extra = {}) => list('boss', { op, ...extra });
   let data = await load(), tab = '今日推荐';
   const selected = new Set(), edits = new Map();
@@ -35,7 +35,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       pair(field('毕业年份', year), field('每日上限 · 最多 50 个', limit)),
       pair(field('本机时间', at), buttons(enabled, el('span', '每日自动筛选'))),
       field('简历要点 · 留空时跟随求职档案', facts),
-      el('p', '首次登录后点「立即筛选」核实账号。服务运行期间按时执行，当天错过会补跑一次。手动重筛也计入当天上限。'),
+      el('p', '首次筛选成功后启用每日推荐。服务运行期间按时执行，当天错过会补跑一次。手动重筛也计入当天上限。'),
       buttons(action('取消', draw), action('保存筛选设置', async () => {
         if (!terms.value.trim() || !limit.checkValidity() || !at.value || !year.value)
           throw Error('请检查岗位方向、上限、毕业年份和执行时间。');
@@ -113,33 +113,60 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
   }
 
   async function run(op) {
-    notice(op === 'scan' ? '正在筛选 BOSS 岗位…' : '正在核对已沟通岗位的回复…', true);
+    if (op === 'scan') {
+      const button = body.querySelector('.boss-scan');
+      button.textContent = '筛选中…';
+      tab = '今日推荐';
+      body.querySelector('.boss-warning[data-issue]')?.remove();
+      try {
+        data = await bossTask('scan', data.revision);
+        draw();
+        const pending = data.rows.filter(r => r.status === 'new').length;
+        const message = '已登录 · 本次读取 ' + data.seen + ' 个岗位，新增 ' + data.added +
+          ' 个，今日待选 ' + pending + ' 个。';
+        notice(message + (data.shown >= data.settings.limit ? '已达今日推荐上限。' : ''), true);
+      } catch (e) {
+        data = await load();
+        draw(false);
+        throw e;
+      }
+      return;
+    }
+    notice('正在核对已沟通岗位的回复…', true);
     try {
       data = await mutation(op);
-      tab = op === 'scan' ? '今日推荐' : '收到回复';
+      tab = '收到回复';
       notice();
     } finally {
       await reload();
     }
   }
 
-  function draw() {
+  function draw(showIssue = true) {
     const p = data.settings;
     const fresh = data.rows.filter(r => r.status === 'new').sort((a,b) => b.score - a.score);
     const sent = data.rows.filter(r => ['sent','reply'].includes(r.status));
     const replies = sent.filter(r => r.status === 'reply');
     const pending = data.rows.filter(r => r.status === 'unknown');
     for (const id of selected) if (!fresh.some(r => r.id === id)) selected.delete(id);
-    const toolbar = buttons(action(data.bound ? '打开 BOSS ↗' : '首次登录 ↗', async () => {
-      await login(); await reload();
+    const verified = !!data.verified && !!data.user;
+    const toolbar = buttons(action(data.bound ? '核验登录 ↗' : '首次登录 ↗', async () => {
+      try { data = await login(); draw(); }
+      catch (e) { data = await load(); draw(false); throw e; }
     }));
-    if (data.bound) toolbar.append(action('筛选设置', settings), action('立即筛选', () => run('scan'), 'solid'));
-    const account = data.user ? data.user + ' · 上次核验 ' + data.last
+    if (data.bound) toolbar.append(action('筛选设置', settings),
+      action('立即筛选', () => run('scan'), 'solid boss-scan'));
+    const account = verified ? '已登录 · ' + data.user
       : data.bound ? data.alias + ' · 待核验登录' : '尚未绑定 BOSS 直聘';
     body.replaceChildren(box('row', box('boss-meta', el('b', account), el('small',
+      (verified ? '核验于 ' + data.verified + ' · ' : '') +
       (p.enabled ? '每天 ' + p.at : '已暂停') + ' · 最多 ' + p.limit + ' 个实习岗位 · ' + (p.city || '全国'))), toolbar));
     if (data.busy) body.append(buttons(el('span', '任务执行中'), action('刷新进度', reload)));
-    if (data.issue) body.append(el('p', errors[data.issue] || '上次筛选中断，请重新核对。', 'boss-warning'));
+    if (data.issue && !data.busy && showIssue) {
+      const issue = el('p', errors[data.issue] || '上次筛选中断，请重新核对。', 'boss-warning');
+      issue.dataset.issue = data.issue;
+      body.append(issue);
+    }
     if (pending.length) body.append(action(pending.length + ' 条发送结果待核实，前往查看', () => {
       tab = '待确认'; draw();
     }, 'boss-warning'));
@@ -165,7 +192,8 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       body.append(buttons(action('检查回复', () => run('refresh')), el('small', '仅核对已沟通岗位，打开会话可能标为已读。')));
     if (!rows.length) {
       const tip = !data.bound ? '先在独立 Edge 窗口登录你的 BOSS 账号。'
-        : !data.user ? '完成登录后关闭独立 Edge 窗口，点「立即筛选」核实账号并启动每日推荐。'
+        : !verified ? '点击「立即筛选」核验登录，验证通过后自动继续。'
+        : !data.last ? '点击「立即筛选」，匹配的实习岗位会显示在这里。'
         : tab === '待确认' ? '在今日推荐中勾选要联系的岗位。'
         : tab === '今日推荐' ? '今天没有新的匹配岗位，可检查筛选条件。' : '暂时没有记录。';
       body.append(box('boss-empty', el('b', tip), el('small', p.terms)));
@@ -211,7 +239,11 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
         el('p', r.reason));
       const more = el('details');
       more.append(el('summary', '查看详情'), el('p', r.detail), action('带入模拟面试', () => useJob(r.title, r.detail)));
-      const tools = buttons(more);
+      const official = el('a', '官网详情 ↗', 'tool-link');
+      official.href = 'https://www.zhipin.com/job_detail/' + encodeURIComponent(r.id) + '.html';
+      official.target = '_blank';
+      official.rel = 'noopener noreferrer';
+      const tools = buttons(more, official);
       row.append(tools);
       if (r.status === 'new') {
         tools.append(action(r.recruiter ? '核对官网要求' : '核实招聘者', async () => {

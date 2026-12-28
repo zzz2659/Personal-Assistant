@@ -39,7 +39,7 @@ git diff --cached --stat
 | 后端、路由、权限、持久化及兼容性 | `.\engine\Scripts\python.exe -B -X utf8 scripts/test_p0.py` |
 | 聊天与模型界面 | `python -B -X utf8 tests/web_smoke.py` |
 | 求职页面与模拟表单 | `python -B -X utf8 tests/career_smoke.py` |
-| BOSS 每日配额、发送确认与模拟网页 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_boss`。测试拦截全部网页请求，使用虚构账号与岗位 |
+| BOSS 登录续筛、每日配额、发送确认与模拟网页 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_boss`。测试拦截全部网页请求，使用虚构账号与岗位 |
 | 离线语音、虚拟麦克风、语义检索及报告 | `python -B -X utf8 tests/voice_smoke.py` |
 | 文档脚本及临时仓库钩子 | `python -B -X utf8 skills/project-doc-sync/scripts/test_project_docs.py` |
 

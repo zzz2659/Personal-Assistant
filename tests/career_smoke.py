@@ -36,13 +36,20 @@ def server(folder):
     career_tools.open_window = mock_launch
     from assistant.adapters.boss import BossEdge
 
-    async def fake_read(self, account, prefs, expected):
+    async def fake_login(self, account, expected, progress):
+        return "示例用户"
+
+    async def fake_read(self, account, prefs, expected, *, interactive, progress):
+        assert interactive and expected == "示例用户"
+        progress("waiting")
+        await asyncio.sleep(1.3)
+        progress("reading", 1, 1, 0)
         return "示例用户", [
             dict(id=f"job{i:04}", title="Java 后端实习生", company=f"示例科技 {i + 1}",
                  city="北京", salary="300 元/天", recruiter=f"招聘专员 {i + 1}",
                  detail="Java 后端实习生 · 2028 届 · Redis、Spring Boot")
             for i in range(55)
-        ]
+        ], False
 
     async def fake_open(self, account, url):
         return None
@@ -50,6 +57,7 @@ def server(folder):
     async def fake_deliver(self, page, row, user, kind, text):
         assert user == "示例用户" and kind == "hello" and text == "您好，想了解实习岗位。"
 
+    BossEdge.login = fake_login
     BossEdge.read, BossEdge.open, BossEdge.deliver = fake_read, fake_open, fake_deliver
     from tests.test_desktop import FakeModel
 
@@ -279,12 +287,17 @@ def check(folder, url):
         click("BOSS 求职助手")
         page.get_by_text("尚未绑定 BOSS 直聘", exact=True).wait_for()
         click("首次登录 ↗")
+        page.get_by_text("已登录 · 示例用户", exact=True).wait_for()
         click("筛选设置")
         assert page.get_by_label("每日上限", exact=True).input_value() == "50"
         page.get_by_label("简历要点", exact=True).fill("Java 后端项目，使用 Redis")
         click("保存筛选设置")
         click("立即筛选")
+        page.get_by_text("筛选中…", exact=True).wait_for()
+        page.get_by_text("并继续本次筛选", exact=False).wait_for()
         page.locator(".boss-row").first.wait_for()
+        page.get_by_text("本次读取 55 个岗位", exact=False).wait_for()
+        assert page.locator(".boss-row .tool-link").first.get_attribute("href").endswith("/job0000.html")
         assert page.locator(".boss-row").count() == 50
         page.locator(".boss-row input").first.check()
         snap("boss")
