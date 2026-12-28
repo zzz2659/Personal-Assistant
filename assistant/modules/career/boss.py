@@ -20,6 +20,16 @@ from assistant.domains.career.portals import PORTALS, same_portal
 
 SITE = "BOSS 直聘"
 URL = PORTALS[SITE]
+SKIP_REASONS = {
+    "boss_target": "未能确认接收人",
+    "boss_page": "无法读取岗位详情",
+    "boss_contacted": "官网显示已沟通",
+    "boss_check_job": "官网岗位名称与推荐记录不一致或未显示",
+    "boss_check_company": "未找到匹配的官网公司信息",
+    "boss_check_entry": "未找到唯一可用的沟通入口",
+    "boss_check_scroll": "招聘者区域未显示，请保持专用 Edge 窗口可见",
+    "boss_check_recipient": "无法从岗位正文确认唯一招聘者",
+}
 
 
 class Boss:
@@ -277,14 +287,17 @@ class Boss:
                 try:
                     name, _ = await self.edge.inspect(a, r, state["user"])
                 except Failure as exc:
-                    if exc.code not in ("boss_target", "boss_page", "boss_contacted"):
+                    if exc.code not in SKIP_REASONS:
                         raise
-                    reason = "无法读取岗位详情" if exc.code == "boss_page" else "未能确认接收人"
                     if exc.code == "boss_contacted":
                         known.append(dict(r, detail="继续沟通"))
-                        reason = "官网显示已沟通"
                     skipped.append(
-                        dict(id=r["id"], title=r["title"], company=r["company"], reason=reason)
+                        dict(
+                            id=r["id"],
+                            title=r["title"],
+                            company=r["company"],
+                            reason=SKIP_REASONS[exc.code],
+                        )
                     )
                     continue
                 if not name or (r["company"], name) in people:
@@ -314,6 +327,13 @@ class Boss:
         if known:
             state["observed"] = observed(known, state.get("observed", []), self.clock()[:10])
             state["rows"] = visible_rows(state, self.clock()[:10])
+        verified = kind == "hello" and (selected or known) and self.verified_uid != a["id"]
+        if verified:
+            self.verified_uid = a["id"]
+            state["verified"] = self.clock()
+            if state["issue"] in ("boss_login", "boss_account", "boss_verification", "boss_page"):
+                state["issue"] = ""
+        if known or verified:
             self.save(state)
         token = uuid4().hex if selected else ""
         if selected:

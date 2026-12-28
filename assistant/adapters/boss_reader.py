@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from assistant.contracts.ports import Failure
+from assistant.adapters.boss_session import NativeWindow, windows
 from assistant.domains.career.boss import terms
 
 HOME = "https://www.zhipin.com/"
@@ -40,8 +41,36 @@ def card(item):
     )
 
 
+async def open_detail(session, account, url, job_id):
+    """Reuse only a matching visible job page in the account's own browser."""
+    await session.ensure(account)
+    pid = session.browser.pid
+    cached = session.manual.get(url)
+    handles = windows(pid)
+    if session.work:
+        handles.discard(session.work.handle)
+    if cached and cached.handle in handles:
+        handles = {cached.handle}
+    if len(handles) != 1:
+        return None
+    page = NativeWindow(pid, handles.pop())
+    match = await read_window(page, "locate", None, {"id": job_id})
+    if match.get("matched") is not True:
+        return None
+    page.focus()
+    return page
+
+
 async def snapshot(session, account, url, mode, progress, request=None):
-    page = await session.navigate(account, url)
+    page = None
+    if request and request["kind"] in ("inspect", "hello"):
+        page = await open_detail(session, account, url, request["id"])
+    if page is None:
+        page = await session.navigate(account, url)
+    return await read_window(page, mode, progress, request)
+
+
+async def read_window(page, mode, progress, request):
     executable = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     helper = await asyncio.create_subprocess_exec(
         str(executable),
@@ -83,7 +112,7 @@ async def snapshot(session, account, url, mode, progress, request=None):
         raise Failure("boss_cancelled")
     if result.get("error"):
         raise Failure(result["error"])
-    if not result.get("user"):
+    if mode != "locate" and not result.get("user"):
         raise Failure("boss_page")
     return result
 

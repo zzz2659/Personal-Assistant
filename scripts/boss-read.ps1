@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory=$true)][int]$BrowserId,
     [Parameter(Mandatory=$true)][long]$WindowHandle,
-    [ValidateSet('login','scan','scheduled','inspect','contact')][string]$Mode
+    [ValidateSet('login','scan','scheduled','inspect','contact','locate')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -61,6 +61,14 @@ $browser = Get-Process -Id $BrowserId -ErrorAction SilentlyContinue
 if (!$browser -or $browser.ProcessName -ne 'msedge') {Write-BossEvent @{error='applyedge'}; exit}
 $root = $element::FromHandle([IntPtr]$WindowHandle)
 if (!$root -or $root.Current.ProcessId -ne $BrowserId) {Write-BossEvent @{error='applyedge'}; exit}
+if ($Mode -eq 'locate') {
+    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+    $front = Find-BossControls $root $types::Document | Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
+    $matched = $front -and @(Find-BossControls $root $types::TabItem).Count -eq 1 -and
+        (Get-BossAddress $front) -ceq ('/job_detail/' + $request.id + '.html')
+    Write-BossEvent @{matched=[bool]$matched}
+    return
+}
 $doc = $null
 $waiting = $false
 $prompted = $false
@@ -88,7 +96,7 @@ try {
         $elapsed = $watch.Elapsed.TotalSeconds
         if (!$waiting -and $elapsed - $started -gt 22) {break}
         try {
-            $doc = Find-BossControls $root $types::Document | Select-Object -First 1
+            $doc = Find-BossControls $root $types::Document | Where-Object { !$_.Current.IsOffscreen } | Select-Object -First 1
             if (!$doc) {continue}
             $path = Get-BossAddress $doc
             if (!$path) {continue}
@@ -145,7 +153,12 @@ try {
             if ($Mode -in @('inspect','contact')) {
                 if ($name -cne $request.user) {Write-BossEvent @{error='boss_account'}; return}
                 try { Read-BossContact $request $doc $name }
-                catch {Write-BossEvent @{error='boss_target'}}
+                catch {
+                    $reason = $_.Exception.Message
+                    if ($Mode -eq 'inspect' -and $reason -in @('job','company','entry','scroll','recipient')) {
+                        Write-BossEvent @{error=('boss_check_'+$reason)}
+                    } else {Write-BossEvent @{error='boss_target'}}
+                }
                 return
             }
             if ($Mode -eq 'login' -or $path -ne '/web/geek/jobs' -or

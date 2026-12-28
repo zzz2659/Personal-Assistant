@@ -120,6 +120,18 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Failure):
             await self.preview(1, kind="resume")
 
+    async def test_detail_review_after_restart(self):
+        await self.call("scan", confirmed=True)
+        self.svc.verified_uid = None
+        self.edge.inspect.side_effect = [Failure("boss_check_company"), ("招聘者1", "")]
+        review = await self.preview(0, 1)
+        self.assertIn("公司", review["skipped"][0]["reason"])
+        self.assertEqual([r["id"] for r in review["items"]], ["role1"])
+        current = await self.call("list")
+        self.assertEqual(current["verified"], self.now)
+        self.assertEqual(current["revision"], review["revision"])
+        self.edge.deliver.assert_not_awaited()
+
     async def test_final_edit_and_uncheck(self):
         self.edge.read.return_value = ("模拟账号", [card(i, recruiter="") for i in range(3)], False)
         self.edge.inspect.side_effect = [("甲", ""), Failure("boss_page"), ("乙", "")]
