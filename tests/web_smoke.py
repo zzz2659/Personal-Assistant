@@ -2,6 +2,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import os
+from time import monotonic
 
 web = Path(__file__).resolve().parents[1] / "web"
 state = {
@@ -120,6 +121,15 @@ with sync_playwright() as p:
             page.screenshot(path=str(Path(os.environ["PA_UI_SHOTS"]) / (name + ".png")))
 
     page.set_default_timeout(4500)
+
+    def pending_send():
+        # Editing during agent.plan cancels the send. Wait for /send before drafting.
+        deadline = monotonic() + 4.5
+        while not holds and monotonic() < deadline:
+            page.wait_for_timeout(20)
+        assert len(holds) == 1
+        return holds.pop()
+
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("**/*", route)
@@ -161,10 +171,11 @@ with sync_playwright() as p:
     page.fill("#input", "示例")
     page.click("#send")
     page.locator("article.user").wait_for()
+    held = pending_send()
     page.fill("#input", "下一条草稿")
-    assert holds and holds[0].request.post_data_json["model"] == "gpt-other"
+    assert held.request.post_data_json["model"] == "gpt-other"
     state.update(threads=[{"id": 1, "title": "示例"}], rev=1, active=1)
-    holds.pop().fulfill(json={"id": 1})
+    held.fulfill(json={"id": 1})
     page.locator("article.assistant").wait_for()
     snapshot("chat")
     page.click("#hide")
@@ -189,8 +200,9 @@ with sync_playwright() as p:
     page.get_by_text("早期记录", exact=True).wait_for()
     assert page.locator("#pair").count() == 0
     page.click("#send")
+    held = pending_send()
     page.fill("#input", "保留草稿")
-    holds.pop().fulfill(status=502, json={"error": "429"})
+    held.fulfill(status=502, json={"error": "429"})
     page.get_by_text("GPT 暂时达到用量限制", exact=False).wait_for()
     assert page.input_value("#input") == "保留草稿"
     page.click("#new")
@@ -203,9 +215,9 @@ with sync_playwright() as p:
     page.click('button[title="deepseek-v4-pro"]')
     page.fill("#input", "本地测试")
     page.click("#send")
-    page.wait_for_timeout(80)
-    assert holds[0].request.post_data_json["model"] == "deepseek-v4-pro"
-    holds.pop().fulfill(status=502, json={"error": "ds_balance"})
+    held = pending_send()
+    assert held.request.post_data_json["model"] == "deepseek-v4-pro"
+    held.fulfill(status=502, json={"error": "ds_balance"})
     page.get_by_text("DeepSeek API 余额不足。").wait_for()
     page.fill("#input", "")
     page.click("#import")
@@ -298,8 +310,9 @@ with sync_playwright() as p:
     assert page.is_enabled("#send")
     page.click("#send")
     page.locator("article.user").wait_for()
-    assert holds[0].request.post_data_json["id"] == 0
-    holds.pop().fulfill(status=502, json={"error": "429"})
+    held = pending_send()
+    assert held.request.post_data_json["id"] == 0
+    held.fulfill(status=502, json={"error": "429"})
     page.locator("#empty").wait_for()
     assert not errors, errors
     print(

@@ -119,6 +119,51 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Failure):
             await self.preview(1, kind="resume")
 
+    async def test_missing_contacts_and_private_template(self):
+        self.edge.read.return_value = ("模拟账号", [card(i, recruiter="") for i in range(3)], False)
+        await self.call("scan", confirmed=True)
+        self.svc.greetings.write([dict(account="a" * 32, text="模拟通用问候")])
+        await self.call("list")
+        self.assertTrue(all(r["draft"] == "模拟通用问候" for r in self.state["rows"]))
+        await self.call("detail", confirmed=True, id="role1")
+        self.assertEqual(self.edge.show.await_args.args[1]["id"], "role1")
+        with self.assertRaises(Failure):
+            await self.call("detail", confirmed=True, id="https://invalid.example")
+        self.edge.show.assert_awaited_once()
+        self.edge.inspect.side_effect = [
+            Failure("boss_target"),
+            ("模拟联系人", "详情"),
+            Failure("boss_target"),
+        ]
+        p = await self.preview(0, 1, 2)
+        self.assertEqual([r["id"] for r in p["skipped"]], ["role0", "role2"])
+        self.assertEqual(p["items"][0]["recruiter"], "模拟联系人")
+        self.edge.deliver.assert_not_awaited()
+        await self.call("send", confirmed=True, ticket=p["ticket"])
+        self.edge.deliver.assert_awaited_once()
+        self.assertEqual(self.edge.deliver.await_args.args[1]["recruiter"], "模拟联系人")
+        self.assertEqual([r["status"] for r in self.state["rows"]], ["new", "sent", "new"])
+        reopened = Boss(self.root)
+        account = reopened.account()
+        reopened.clock = self.svc.clock
+        restored = reopened.view(account, reopened.load(account))
+        self.assertFalse(restored["verified"])
+        self.assertEqual(restored["rows"][0]["draft"], "模拟通用问候")
+
+    async def test_no_verified_contacts_or_expired_session(self):
+        self.edge.read.return_value = ("模拟账号", [card(1, recruiter="")], False)
+        await self.call("scan", confirmed=True)
+        self.edge.inspect.side_effect = Failure("boss_target")
+        preview = await self.preview(1)
+        self.assertFalse(preview["ticket"])
+        self.assertFalse(preview["items"])
+        self.assertIsNone(self.svc.ticket)
+        self.edge.inspect.side_effect = Failure("boss_login")
+        with self.assertRaises(Failure):
+            await self.preview(1)
+        self.assertFalse((await self.call("list"))["verified"])
+        self.edge.deliver.assert_not_awaited()
+
     async def test_unknown_survives_restart(self):
         await self.call("scan", confirmed=True)
         self.edge.deliver.side_effect = [None, Failure("boss_target")]

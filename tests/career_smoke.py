@@ -46,7 +46,7 @@ def server(folder):
         progress("reading", 1, 1, 0)
         return "示例用户", [
             dict(id=f"job{i:04}", title="Java 后端实习生", company=f"示例科技 {i + 1}",
-                 city="北京", salary="300 元/天", recruiter=f"招聘专员 {i + 1}",
+                 city="北京", salary="300 元/天", recruiter="",
                  detail="Java 后端实习生 · 2028 届 · Redis、Spring Boot")
             for i in range(55)
         ], False
@@ -54,10 +54,18 @@ def server(folder):
     async def fake_open(self, account, url):
         return None
 
+    async def fake_inspect(self, account, job, user):
+        assert user == "示例用户" and job["id"] == "job0000"
+        return "招聘专员 1", job["detail"]
+
+    async def fake_show(self, account, job):
+        assert account["id"] and (job is None or job["id"] == "job0000")
+
     async def fake_deliver(self, page, row, user, kind, text):
         assert user == "示例用户" and kind == "hello" and text == "您好，想了解实习岗位。"
 
     BossEdge.login = fake_login
+    BossEdge.inspect, BossEdge.show = fake_inspect, fake_show
     BossEdge.read, BossEdge.open, BossEdge.deliver = fake_read, fake_open, fake_deliver
     from tests.test_desktop import FakeModel
 
@@ -295,19 +303,29 @@ def check(folder, url):
         click("立即筛选")
         page.get_by_text("筛选中…", exact=True).wait_for()
         page.get_by_text("并继续本次筛选", exact=False).wait_for()
+        assert page.locator(".boss-meta b").inner_text() == "等待官网验证"
         page.locator(".boss-row").first.wait_for()
         page.get_by_text("本次读取 55 个岗位", exact=False).wait_for()
-        assert page.locator(".boss-row .tool-link").first.get_attribute("href").endswith("/job0000.html")
+        assert "核实招聘者" not in page.locator("#toolBody").inner_text()
+        click("官网详情 ↗")
+        assert not page.locator(".boss-row a").count()
         assert page.locator(".boss-row").count() == 50
+        assert page.locator(".boss-row input[type=checkbox]").count() == 50
+        page.get_by_label("全选", exact=True).check()
+        page.get_by_text("已选 50 个岗位", exact=True).wait_for()
+        page.get_by_label("全选", exact=True).uncheck()
         page.locator(".boss-row input").first.check()
         snap("boss")
-        click("待确认")
-        page.locator(".boss-row textarea").fill("您好，想了解实习岗位。")
-        click("确认并依次打招呼")
+        click("编辑招呼语")
+        page.locator(".boss-row textarea:visible").fill("您好，想了解实习岗位。")
+        click("去待确认")
+        assert page.locator(".boss-row textarea").input_value() == "您好，想了解实习岗位。"
+        click("预览招呼语")
         page.locator(".boss-review").wait_for()
+        assert "招聘专员 1" in page.locator(".boss-review").inner_text()
         page.keyboard.press("Escape")
         assert page.locator(".boss-row").count() == 1
-        click("确认并依次打招呼")
+        click("预览招呼语")
         click("确认依次打招呼")
         page.get_by_role("button", name="检查回复", exact=True).wait_for()
         assert page.locator(".boss-row").count() == 1

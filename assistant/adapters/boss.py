@@ -2,7 +2,7 @@
 import asyncio
 import re
 from urllib.parse import urlsplit
-from assistant.adapters.application_window import Window
+from assistant.adapters.boss_session import BossSession
 from assistant.contracts.ports import Failure
 from assistant.adapters import boss_reader
 
@@ -27,40 +27,59 @@ def detail(uid):
 def origin(page):
     parts = urlsplit(page.url)
     if parts.scheme != "https" or parts.netloc != "www.zhipin.com":
-        raise Failure("boss_login")
+        raise Failure("boss_page")
     return parts.path
 
 
 class BossEdge:
     def __init__(self, folder):
         self.folder = folder
-        self.window = Window()
+        self.session = BossSession(folder)
 
     async def open(self, account, url):
-        await self.window.start(self.folder, account["id"], {"url": url})
-        return self.window.page
+        return await self.session.navigate(account, url)
+
+    async def show(self, account, job):
+        url = detail(job["id"]) if job else JOBS
+        await self.session.navigate(account, url, manual=True)
 
     async def close(self):
-        await self.window.close()
+        await self.session.release()
+
+    async def shutdown(self):
+        await self.session.shutdown()
 
     async def identify(self, page, expected=""):
-        origin(page)
-        if await page.get_by_text(re.compile(BLOCK)).first.is_visible():
+        if (
+            re.search("/web/user/|verify|captcha|security", origin(page))
+            or await page.get_by_text(re.compile(BLOCK)).first.is_visible()
+        ):
             raise Failure("boss_login")
         try:
             user = (await page.locator(NAME).first.inner_text(timeout=6000)).strip()
         except Exception:
-            raise Failure("boss_login") from None
-        if not user or user in ("登录", "注册") or (expected and user != expected):
+            if (
+                re.search("/web/user/|verify|captcha|security", origin(page))
+                or await page.locator("#header")
+                .get_by_text(re.compile(r"^登录(?:\s*/\s*注册)?$"))
+                .first.is_visible()
+            ):
+                raise Failure("boss_login") from None
+            raise Failure("boss_page") from None
+        if user in ("登录", "注册"):
             raise Failure("boss_login")
+        if not user:
+            raise Failure("boss_page")
+        if expected and user != expected:
+            raise Failure("boss_account")
         return user
 
     async def login(self, account, expected, progress):
-        return await boss_reader.login(self.folder, account, expected, progress)
+        return await boss_reader.login(self.session, account, expected, progress)
 
     async def read(self, account, prefs, expected, *, interactive, progress):
         return await boss_reader.read_jobs(
-            self.folder, account, prefs, expected, interactive, progress
+            self.session, account, prefs, expected, interactive, progress
         )
 
     async def verify_job(self, page, job, user):
@@ -89,14 +108,17 @@ class BossEdge:
         names = page.locator(
             ".job-boss-info .name:visible,.job-boss-name:visible,.boss-info .boss-name:visible"
         )
+        try:
+            await names.first.wait_for(state="visible", timeout=3500)
+        except Exception:
+            raise Failure("boss_target") from None
         if await names.count() != 1:
             raise Failure("boss_target")
-        name = (await names.first.inner_text()).splitlines()[0].strip()
+        name = (await names.first.inner_text()).partition("\n")[0].strip()
         if not name or len(name) > 50 or (job["recruiter"] and name != job["recruiter"]):
             raise Failure("boss_target")
-        description = await page.locator(
-            ".job-sec-text:visible,.job-detail .text:visible"
-        ).first.inner_text()
+        details = page.locator(".job-sec-text:visible,.job-detail .text:visible").first
+        description = await details.inner_text() if await details.is_visible() else ""
         return name, description.strip()[:4000]
 
     async def target(self, page, job, user, fresh):

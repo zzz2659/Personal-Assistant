@@ -20,11 +20,13 @@ class Boss:
         self.library = None
         self.accounts, self.board = Accounts(folder), Board(folder)
         self.store = Records(folder, "career-boss")
+        self.greetings = Records(folder, "career-boss-greeting")
         self.edge = BossEdge(folder)
         self.lock = asyncio.Lock()
         self.ticket = self.worker = None
         self.cancel = False
         self.progress = {}
+        self.verified_uid = None
 
     def report(self, stage, index=0, total=0, count=0):
         self.progress = dict(stage=stage, index=index, total=total, count=count)
@@ -69,18 +71,21 @@ class Boss:
 
     def view(self, a, state):
         date = self.clock()[:10]
+        greeting = next(
+            (r["text"] for r in self.greetings.read() if r["account"] == state["account"]), ""
+        )
         return dict(
             **{k: state[k] for k in ("revision", "settings", "user", "issue", "last")},
             facts=self.facts(state),
             alias=a["alias"] if a else "",
             bound=bool(a),
             busy=self.lock.locked(),
-            verified=state.get("verified", ""),
+            verified=state.get("verified", "") if a and self.verified_uid == a["id"] else "",
             added=state.get("added", 0) if date == state["day"] else 0,
             shown=state["shown"] if date == state["day"] else 0,
             seen=state["seen"] if date == state["day"] else 0,
             rows=[
-                r
+                dict(r, draft=greeting) if greeting and r["status"] == "new" else r
                 for r in state["rows"]
                 if r["status"] != "ignored" and (r["day"] == date or r["status"] != "new")
             ]
@@ -93,6 +98,7 @@ class Boss:
             if self.account() != a:
                 raise Failure("conflict")
             state.update(user=user, verified=self.clock(), issue="")
+            self.verified_uid = a["id"]
             self.save(state)
         except Exception as exc:
             code = exc.code if isinstance(exc, Failure) else "boss_page"
@@ -101,6 +107,7 @@ class Boss:
             raise Failure(code) from None
         finally:
             self.progress = {}
+            await self.edge.close()
 
     async def scan(self, a, state, *, interactive=False):
         stamp = self.clock()
@@ -139,6 +146,7 @@ class Boss:
                 added=min(room, len(ranked)),
                 issue="boss_partial" if partial else "",
             )
+            self.verified_uid = a["id"]
             self.save(state)
         except Exception as exc:
             state["issue"] = exc.code if isinstance(exc, Failure) else "boss_page"
@@ -184,6 +192,10 @@ class Boss:
         with suppress(asyncio.CancelledError):
             await self.worker
 
+    async def cleanup(self, app):
+        async with self.lock:
+            await self.edge.shutdown()
+
     @staticmethod
     def find(state, uid):
         for row in state["rows"]:
@@ -191,30 +203,25 @@ class Boss:
                 return row
         raise Failure("conflict")
 
-    def preview(self, body, state, a):
+    async def preview(self, body, state, a):
+        self.ticket = None
+        self.cancel = False
+        try:
+            return await self.prepare(body, state, a)
+        finally:
+            self.progress = {}
+            await self.edge.close()
+
+    async def prepare(self, body, state, a):
         items = body.get("items")
         kind = body.get("kind")
         if not isinstance(items, list) or not 1 <= len(items) <= (50 if kind == "hello" else 1):
             raise Failure("invalid")
-        selected, ids, people = [], set(), set()
+        selected, ids, people, skipped, ready = [], set(), set(), [], []
         for item in items:
             if not isinstance(item, dict):
                 raise Failure("invalid")
             r = self.find(state, item.get("id"))
-            person = (r["company"], r["recruiter"])
-            if (
-                not r["recruiter"]
-                or person in people
-                or (
-                    kind == "hello"
-                    and any(
-                        (x["company"], x["recruiter"]) == person
-                        and x["status"] in ("sent", "reply", "unknown")
-                        for x in state["rows"]
-                    )
-                )
-            ):
-                raise Failure("boss_target")
             if r["id"] in ids or not state["user"]:
                 raise Failure("conflict")
             valid = (
@@ -231,20 +238,58 @@ class Boss:
             if not valid:
                 raise Failure("conflict")
             ids.add(r["id"])
-            people.add(person)
             text = string(item.get("text"), 350 if kind == "hello" else 450)
+            ready.append((r, text))
+        if kind == "hello":
+            people.update(
+                (x["company"], x["recruiter"])
+                for x in state["rows"]
+                if x["status"] in ("sent", "reply", "unknown")
+            )
+        for index, (r, text) in enumerate(ready, 1):
+            if self.cancel or self.account() != a:
+                raise Failure("conflict")
+            name = r["recruiter"]
+            if kind == "hello":
+                self.report("review", index, len(ready))
+                if not name:
+                    try:
+                        name, _ = await self.edge.inspect(a, r, state["user"])
+                    except Failure as exc:
+                        if exc.code != "boss_target":
+                            raise
+                if not name or (r["company"], name) in people:
+                    skipped.append(
+                        dict(
+                            id=r["id"],
+                            title=r["title"],
+                            company=r["company"],
+                            reason="重复或已联系" if name else "未能确认接收人",
+                        )
+                    )
+                    continue
+            elif not name:
+                raise Failure("boss_target")
+            people.add((r["company"], name))
             selected.append(
                 dict(
                     id=r["id"],
                     title=r["title"],
                     company=r["company"],
-                    recruiter=r["recruiter"],
+                    recruiter=name,
                     text=text,
                 )
             )
-        token = uuid4().hex
-        self.ticket = (token, monotonic() + 300, a, state["revision"], kind, selected)
-        return dict(result=dict(ticket=token, items=selected, user=state["user"], kind=kind))
+        if self.cancel or self.account() != a:
+            raise Failure("conflict")
+        token = uuid4().hex if selected else ""
+        if selected:
+            self.ticket = (token, monotonic() + 300, a, state["revision"], kind, selected)
+        return dict(
+            result=dict(
+                ticket=token, items=selected, skipped=skipped, user=state["user"], kind=kind
+            )
+        )
 
     async def send(self, body, state, a):
         ticket, self.ticket = self.ticket, None
@@ -266,6 +311,8 @@ class Boss:
                 if self.account() != a or (kind == "hello" and state["day"] != self.clock()[:10]):
                     raise Failure("conflict")
                 row = self.find(state, item["id"])
+                if kind == "hello":
+                    row["recruiter"] = item["recruiter"]
                 # Reserve on disk before any contact. A crash must not cause a replay.
                 row.update(
                     previous=row["status"], status="unknown", pending=kind, message=item["text"]
@@ -325,11 +372,11 @@ class Boss:
             state = self.load(a)
             if body.get("revision") != state["revision"]:
                 raise Failure("conflict")
-            if op == "preview":
-                return self.preview(body, state, a)
-            if body.get("confirmed") is not True:
+            if op != "preview" and body.get("confirmed") is not True:
                 raise Failure("forbidden")
             try:
+                if op == "preview":
+                    return await self.preview(body, state, a)
                 if op == "settings":
                     state["settings"] = preferences(body.get("settings"))
                     self.save(state)
@@ -337,18 +384,9 @@ class Boss:
                     await self.login(a, state)
                 elif op == "scan":
                     await self.scan(a, state, interactive=True)
-                elif op == "inspect":
-                    row = self.find(state, body.get("id"))
-                    if row["status"] != "new":
-                        raise Failure("conflict")
-                    try:
-                        name, description = await self.edge.inspect(a, row, state["user"])
-                    finally:
-                        await self.edge.close()
-                    if self.account() != a:
-                        raise Failure("conflict")
-                    row.update(recruiter=name, detail=description)
-                    self.save(state)
+                elif op in ("detail", "home"):
+                    row = self.find(state, body.get("id")) if op == "detail" else None
+                    await self.edge.show(a, row)
                 elif op == "send":
                     await self.send(body, state, a)
                 elif op == "refresh":
@@ -367,7 +405,13 @@ class Boss:
                     self.save(state)
                 else:
                     raise Failure("invalid")
-            except Failure:
+            except Failure as exc:
+                if op in ("preview", "send", "refresh") and exc.code in (
+                    "boss_login",
+                    "boss_account",
+                ):
+                    state.update(verified="", issue=exc.code)
+                    self.save(state)
                 raise
             except Exception:
                 raise Failure("boss_page") from None

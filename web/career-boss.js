@@ -7,7 +7,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
   const selected = new Set(), edits = new Map();
   const mutation = (op, args) => load(op, { revision: data.revision, confirmed: true, ...args });
   const reload = async () => { data = await load(); draw(); };
-  const label = r => r.company + ' · ' + r.title + ' · ' + (r.recruiter || '招聘者待核实');
+  const label = r => [r.company, r.title, r.recruiter].filter(Boolean).join(' · ');
   const check = (name, checked) => {
     const n = el('input');
     n.type = 'checkbox';
@@ -51,14 +51,28 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
 
   async function send(kind, items) {
     if (!items.length || items.some(i => !i.text.trim())) throw Error('请选择岗位并核对消息内容。');
-    const p = await load('preview', {revision: data.revision, kind, items});
+    let p;
+    try {
+      p = await bossTask('preview', data.revision, {kind, items});
+      notice();
+    } catch (e) {
+      data = await load();
+      draw(false);
+      throw e;
+    }
     const title = {hello: '依次打招呼', reply: '发送回复', resume: '发送简历'}[kind];
     const review = box('boss-review');
+    for (const r of p.skipped) review.append(box('boss-warning',
+      el('b', '已跳过 · ' + label(r)), el('p', r.reason)));
+    if (!p.items.length) {
+      await confirmView('没有可发送的岗位', '以下岗位均已跳过，未发送消息。', review, '知道了');
+      return;
+    }
     for (const r of p.items) review.append(box('', el('b', label(r)), el('p', r.text)));
     const hint = kind === 'hello'
       ? '官网可能先发送默认招呼，遇到已有消息将暂停核对。仅联系以下招聘者，不附简历。'
       : '此次授权只对下方接收人和内容有效。';
-    if (!await confirmView(title + ' · ' + items.length, 'BOSS 账号 ' + p.user + '。' + hint,
+    if (!await confirmView(title + ' · ' + p.items.length, 'BOSS 账号 ' + p.user + '。' + hint,
                            review, '确认' + title)) return;
     const stop = el('button', '停止后续发送');
     stop.onclick = async () => {
@@ -199,11 +213,13 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       body.append(box('boss-empty', el('b', tip), el('small', p.terms)));
       return;
     }
-    const eligible = rows.filter(r => r.status === 'new' && r.recruiter);
+    const eligible = rows.filter(r => r.status === 'new');
     const all = check('全选', false);
     const count = el('b');
     const checks = new Map();
-    const review = action('确认并依次打招呼', () => send('hello',
+    const review = tab === '今日推荐' ? action('去待确认', () => {
+      tab = '待确认'; draw(); window.scrollTo(0, 0);
+    }, 'solid') : action('预览招呼语', () => send('hello',
       fresh.filter(r => selected.has(r.id)).map(r => ({id:r.id,text:edits.get(r.id) ?? r.draft}))), 'solid');
     const update = () => {
       count.textContent = '已选 ' + selected.size + ' 个岗位';
@@ -211,7 +227,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       all.checked = !!eligible.length && eligible.every(r => selected.has(r.id));
       all.indeterminate = !!selected.size && !all.checked;
     };
-    if (eligible.length) {
+    if (eligible.length && tab === '今日推荐') {
       all.onchange = () => {
         for (const [id, n] of checks) {
           n.checked = all.checked;
@@ -220,11 +236,13 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
         update();
       };
       body.append(box('row', buttons(all, el('span', '全选')), el('small', '按匹配分排序 · 仅依据可见信息')));
+    } else if (eligible.length) {
+      body.append(el('small', '预览时自动核对接收人，无法确认的岗位会跳过。确认后才会发送。'));
     }
     const cards = box('boss-list');
     for (const r of rows) {
       const head = box('boss-title');
-      if (r.status === 'new' && r.recruiter) {
+      if (r.status === 'new') {
         const n = check('选择 ' + label(r), selected.has(r.id));
         n.onchange = () => {
           if (n.checked) selected.add(r.id); else selected.delete(r.id);
@@ -235,29 +253,25 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       }
       head.append(el('b', r.company + ' · ' + r.title));
       const row = box('boss-row', box('row', head, el('b', r.score + ' 分', 'boss-score')),
-        el('small', [r.city, r.salary, r.recruiter || '招聘者待核实'].filter(Boolean).join(' · ')),
+        el('small', [r.city, r.salary, r.recruiter].filter(Boolean).join(' · ')),
         el('p', r.reason));
       const more = el('details');
       more.append(el('summary', '查看详情'), el('p', r.detail), action('带入模拟面试', () => useJob(r.title, r.detail)));
-      const official = el('a', '官网详情 ↗', 'tool-link');
-      official.href = 'https://www.zhipin.com/job_detail/' + encodeURIComponent(r.id) + '.html';
-      official.target = '_blank';
-      official.rel = 'noopener noreferrer';
+      const official = action('官网详情 ↗', async () => {
+        await mutation('detail', {id:r.id});
+      }, 'tool-link');
       const tools = buttons(more, official);
       row.append(tools);
       if (r.status === 'new') {
-        tools.append(action(r.recruiter ? '核对官网要求' : '核实招聘者', async () => {
-          data = await mutation('inspect', {id:r.id});
-          draw();
-          const updated = data.rows.find(x => x.id === r.id);
-          await confirmView(updated.title, label(updated), el('pre', updated.detail), '已阅读');
-        }));
-        const draft = input('招呼语 ' + r.title, '填写打招呼内容', 350, true);
+        const draft = input('招呼语 ' + label(r), '填写打招呼内容', 350, true);
         draft.value = edits.get(r.id) ?? r.draft;
         draft.oninput = () => edits.set(r.id, draft.value);
         draft.hidden = tab !== '待确认';
-        tools.append(action('编辑招呼语', () => { draft.hidden = !draft.hidden; if (!draft.hidden) draft.focus(); }),
-          action('忽略', async () => { data = await mutation('ignore', {id:r.id}); draw(); }));
+        if (tab === '今日推荐') tools.append(action('编辑招呼语', () => {
+          draft.hidden = !draft.hidden;
+          if (!draft.hidden) requestAnimationFrame(() => draft.focus());
+        }));
+        tools.append(action('忽略', async () => { data = await mutation('ignore', {id:r.id}); draw(); }));
         row.append(draft);
       } else follow(r, row);
       cards.append(row);

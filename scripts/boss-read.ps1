@@ -1,6 +1,7 @@
 ﻿# Inspect a single Edge window launched by the desktop. No input, clicks or browser storage.
 param(
     [Parameter(Mandatory=$true)][int]$BrowserId,
+    [Parameter(Mandatory=$true)][long]$WindowHandle,
     [ValidateSet('login','scan','scheduled')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
@@ -54,7 +55,8 @@ function Read-BossCards($doc, $items) {
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $browser = Get-Process -Id $BrowserId -ErrorAction SilentlyContinue
 if (!$browser -or $browser.ProcessName -ne 'msedge') {Write-BossEvent @{error='applyedge'}; exit}
-$root = $null
+$root = $element::FromHandle([IntPtr]$WindowHandle)
+if (!$root -or $root.Current.ProcessId -ne $BrowserId) {Write-BossEvent @{error='applyedge'}; exit}
 $doc = $null
 $waiting = $false
 $prompted = $false
@@ -64,7 +66,6 @@ $verified = ''
 $lastCount = 0
 $scrolls = 0
 $nextCheck = 0
-$closed = $false
 try {
     while ($watch.Elapsed.TotalSeconds -lt 200) {
         Start-Sleep -Milliseconds 500
@@ -73,14 +74,7 @@ try {
             $problem = if ($root) {'boss_cancelled'} else {'applyedge'}
             break
         }
-        if (!$root) {
-            if ($browser.MainWindowHandle -eq [IntPtr]::Zero) {
-                if ($watch.Elapsed.TotalSeconds -gt 10) { $problem='applyedge'; break }
-                continue
-            }
-            $root = $element::FromHandle($browser.MainWindowHandle)
-        }
-        if ($browser.MainWindowHandle -ne $root.Current.NativeWindowHandle -or
+        if ($WindowHandle -ne $root.Current.NativeWindowHandle -or
             @(Find-BossControls $root $types::TabItem).Count -gt 1) {
             $problem='applyedge'
             break
@@ -106,13 +100,23 @@ try {
                 if ($label.Current.Name -match '请完成安全验证|滑动验证|访问异常|操作过于频繁|安全校验|请完成验证|登录后继续') {$prompt=$true}
                 if ($label.Current.Name -match '暂无相关职位|没有找到相关职位|暂无符合条件的职位') {$empty=$true}
             }
-            if ($prompt -or !$name) {
-                if ($elapsed -lt 4 -and !$prompt) {continue}
+            # A slow header, a blank document or a changed selector is not a logout.
+            if (!$prompt -and !$name -and $elapsed -ge 5) {
+                foreach ($link in (Find-BossControls $doc $types::Hyperlink)) {
+                    if (!$link.Current.IsOffscreen -and $link.Current.Name.Trim() -match '^(登录|登录\s*[/／]\s*注册|注册\s*[/／]\s*登录)$') {
+                        $prompt = $true
+                        break
+                    }
+                }
+            }
+            if ($prompt) {
                 $problem='boss_login'
                 if ($Mode -eq 'scheduled') {break}
                 if (!$waiting) {Write-BossEvent @{stage='waiting'}; $waiting=$true; $prompted=$true}
                 continue
             }
+            if (!$name) {continue}
+            if ($waiting) {Write-BossEvent @{stage='resumed'}}
             if ($verified -and $name -cne $verified) { $problem='boss_account'; break }
             if (!$verified) {
                 $verified = $name
@@ -153,12 +157,6 @@ try {
         }
     }
     Write-BossEvent @{error=$problem}
-} finally {
-    # Never close a pre-existing browser, unrelated site, or a window with extra tabs.
-    if ($root -and $doc -and !$browser.HasExited -and
-        $root.Current.NativeWindowHandle -eq $browser.MainWindowHandle -and
-        @(Find-BossControls $root $types::TabItem).Count -eq 1 -and (Get-BossAddress $doc)) {
-        $closed = $browser.CloseMainWindow()
-        if ($closed) { $null = $browser.WaitForExit(2500) }
-    }
+} catch [System.Windows.Automation.ElementNotAvailableException] {
+    Write-BossEvent @{error='boss_cancelled'}
 }

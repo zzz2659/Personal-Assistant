@@ -185,26 +185,36 @@
     window.scrollTo(0, 0);
   }
 
-  async function bossTask(op, revision) {
+  async function bossTask(op, revision, extra = {}) {
     const scanning = op === 'scan';
+    const reviewing = op === 'preview';
+    const state = body.querySelector('.boss-meta b');
+    if (state && !reviewing) state.textContent = '正在核验登录…';
     let timer, running = true;
     const update = async () => {
       try {
         const p = await list('boss', {op: 'progress'});
         if (!running) return;
-        if (p.stage === 'waiting')
-          notice('请在专用 Edge 窗口完成登录或验证。核验成功后窗口会自动关闭' +
+        if (p.stage === 'waiting') {
+          if (state) state.textContent = '等待官网验证';
+          notice('请在专用 Edge 窗口完成登录或验证。核验成功后窗口会自动收起' +
             (scanning ? '，并继续本次筛选。' : '。'), true);
+        }
+        if (p.stage === 'resumed') notice('已完成官网验证，正在读取页面…', true);
+        if (state && ['resumed','reading','matching'].includes(p.stage))
+          state.textContent = '正在核对账号和岗位…';
+        if (p.stage === 'review') notice('正在核对接收人 ' + p.index + ' / ' + p.total + '，尚未发送。', true);
         if (p.stage === 'reading')
           notice('正在筛选第 ' + p.index + ' / ' + p.total + ' 个方向，已读取 ' + p.count + ' 个岗位。', true);
         if (p.stage === 'matching') notice('正在匹配 ' + p.count + ' 个岗位…', true);
       } catch { /* The foreground request reports connection failures. */ }
       if (running) timer = setTimeout(update, 1000);
     };
-    notice(scanning ? '正在核验登录并筛选 BOSS 岗位…' : '正在核验 BOSS 登录，请在专用窗口完成验证。', true);
+    notice(reviewing ? '正在准备发送预览，尚未发送。' :
+      scanning ? '正在核验登录并筛选 BOSS 岗位…' : '正在核验 BOSS 登录…', true);
     timer = setTimeout(update, 650);
     try {
-      return await list('boss', {op, revision, confirmed: true});
+      return await list('boss', {op, revision, ...extra, confirmed: !reviewing});
     } finally {
       running = false;
       clearTimeout(timer);
@@ -224,8 +234,14 @@
   }
 
   async function launch(site, url, account, verify = false) {
-    if (url === official && (!account || verify)) {
-      try { await loginBoss(); }
+    if (url === official) {
+      try {
+        if (account && !verify) {
+          const current = await list('boss');
+          await list('boss', {op:'home', revision:current.revision, confirmed:true});
+          notice('已请求打开 BOSS 专用窗口。', true);
+        } else await loginBoss();
+      }
       finally { accounts(await list('accounts')); }
       return;
     }

@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
-from assistant.adapters.career_edge import open_window
 from assistant.contracts.ports import Failure
 from assistant.domains.career.boss import terms
 
@@ -40,8 +39,8 @@ def card(item):
     )
 
 
-async def snapshot(folder, account, url, mode, progress):
-    browser = open_window(folder, account["id"], url)
+async def snapshot(session, account, url, mode, progress):
+    page = await session.navigate(account, url)
     executable = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     helper = await asyncio.create_subprocess_exec(
         str(executable),
@@ -50,7 +49,9 @@ async def snapshot(folder, account, url, mode, progress):
         "-File",
         str(HELPER),
         "-BrowserId",
-        str(browser.pid),
+        str(session.pid),
+        "-WindowHandle",
+        str(session.handle),
         "-Mode",
         mode,
         stdin=subprocess.DEVNULL,
@@ -64,8 +65,8 @@ async def snapshot(folder, account, url, mode, progress):
         async with asyncio.timeout(220):
             async for line in helper.stdout:
                 event = json.loads(line.decode("utf-8-sig"))
-                if event.get("stage") == "waiting":
-                    progress("waiting")
+                if event.get("stage") in ("waiting", "resumed"):
+                    progress(event["stage"])
                 else:
                     result = event
             await helper.wait()
@@ -73,6 +74,8 @@ async def snapshot(folder, account, url, mode, progress):
         if helper.returncode is None:
             helper.kill()
             await helper.wait()
+    if page.is_closed():
+        raise Failure("boss_cancelled")
     if result.get("error"):
         raise Failure(result["error"])
     if not result.get("user"):
@@ -87,12 +90,12 @@ def check_account(result, expected):
     return name
 
 
-async def login(folder, account, expected, progress):
-    result = await snapshot(folder, account, JOBS, "login", progress)
+async def login(session, account, expected, progress):
+    result = await snapshot(session, account, JOBS, "login", progress)
     return check_account(result, expected)
 
 
-async def read_jobs(folder, account, prefs, expected, interactive, progress):
+async def read_jobs(session, account, prefs, expected, interactive, progress):
     cards = {}
     queries = terms(prefs["terms"])
     mode = "scan" if interactive else "scheduled"
@@ -100,12 +103,12 @@ async def read_jobs(folder, account, prefs, expected, interactive, progress):
         progress("reading", index, len(queries), len(cards))
         url = JOBS + "?city=100010000&query=" + quote(query + " 实习", safe="")
         try:
-            result = await snapshot(folder, account, url, mode, progress)
+            result = await snapshot(session, account, url, mode, progress)
             expected = check_account(result, expected)
             if result.get("redirected") and interactive:
                 # Sign-in can discard the search query. Resume the original read once.
                 progress("reading", index, len(queries), len(cards))
-                result = await snapshot(folder, account, url, mode, progress)
+                result = await snapshot(session, account, url, mode, progress)
                 check_account(result, expected)
             if "cards" not in result:
                 raise Failure("boss_page")

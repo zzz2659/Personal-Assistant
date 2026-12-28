@@ -306,6 +306,7 @@ def create_app(
     if boss:
         app.on_startup.append(boss.start)
         app.on_shutdown.append(boss.stop)
+        app.on_cleanup.append(boss.cleanup)
     if scheduler:
         app.on_startup.append(scheduler.start)
         app.on_shutdown.append(scheduler.stop)
