@@ -35,6 +35,7 @@ def server(folder):
 
     career_tools.open_window = mock_launch
     from assistant.adapters.boss import BossEdge
+    from assistant.contracts.ports import Failure
 
     async def fake_login(self, account, expected, progress):
         return "示例用户"
@@ -52,14 +53,22 @@ def server(folder):
         ], False
 
     async def fake_inspect(self, account, job, user):
-        assert user == "示例用户" and job["id"] == "job0000"
-        return "招聘专员 1", job["detail"]
+        assert user == "示例用户"
+        index = int(job["id"][3:])
+        if index == 1:
+            raise Failure("boss_target")
+        return f"招聘专员 {index + 1}", job["detail"]
 
     async def fake_show(self, account, job):
         assert account["id"] and (job is None or job["id"] == "job0000")
 
     async def fake_deliver(self, account, row, user, kind, text):
-        assert user == "示例用户" and kind == "hello" and text == "您好，想了解实习岗位。"
+        assert user == "示例用户" and kind == "hello"
+        assert row["id"] in ("job0000", "job0002")
+        if row["id"] == "job0000":
+            assert text == "您好，想进一步了解这个岗位。"
+        else:
+            await asyncio.sleep(1.8)
 
     BossEdge.login = fake_login
     BossEdge.inspect, BossEdge.show = fake_inspect, fake_show
@@ -315,17 +324,50 @@ def check(folder, url):
         snap("boss")
         click("编辑招呼语")
         page.locator(".boss-row textarea:visible").fill("您好，想了解实习岗位。")
+        page.locator(".boss-row input").nth(1).check()
+        page.locator(".boss-row input").nth(2).check()
+        sends = []
+        def count_sends(request):
+            if request.url.endswith("/v1/invoke") and request.method == "POST":
+                payload = request.post_data_json
+                if payload.get("action") == "career.boss" and payload["input"]["op"] == "send":
+                    sends.append(payload["input"])
+        page.on("request", count_sends)
         click("去待确认")
-        assert page.locator(".boss-row textarea").input_value() == "您好，想了解实习岗位。"
-        click("预览招呼语")
-        page.locator(".boss-review").wait_for()
-        assert "招聘专员 1" in page.locator(".boss-review").inner_text()
-        page.keyboard.press("Escape")
+        page.get_by_role("button", name="一键发送（2）").wait_for()
+        assert not sends and page.locator(".boss-row").count() == 2
+        assert "发送账号 示例用户" in page.locator("#toolBody").inner_text()
+        assert "接收人 招聘专员 1" in page.locator(".boss-row").first.inner_text()
+        assert "未能确认接收人" in page.locator(".boss-skipped").text_content()
+        assert page.locator(".boss-row textarea").first.input_value() == "您好，想了解实习岗位。"
+        page.get_by_label("选择 示例科技 3 · Java 后端实习生", exact=True).click()
         assert page.locator(".boss-row").count() == 1
-        click("预览招呼语")
-        click("确认依次打招呼")
+        page.locator(".boss-row textarea").fill(" ")
+        assert page.get_by_role("button", name="一键发送（0）").is_disabled()
+        page.locator(".boss-row textarea").fill("您好，想进一步了解这个岗位。")
+        assert not sends
+        snap("boss-send")
+        click("一键发送（1）")
         page.get_by_role("button", name="检查回复", exact=True).wait_for()
+        assert len(sends) == 1 and sends[0]["confirmed"] and sends[0]["ticket"]
+        assert "已发送 1 个 · 跳过 1 个" in page.locator("#toolStatus").inner_text()
         assert page.locator(".boss-row").count() == 1
+        click("今日推荐")
+        page.locator(".boss-row input").nth(1).check()
+        page.locator(".boss-row input").nth(2).check()
+        click("待确认")
+        click("一键发送（2）")
+        page.get_by_text("已发送 0 / 2", exact=False).wait_for()
+        click("停止后续发送")
+        page.get_by_text("已发送 1 个 · 跳过 0 个 · 待核实 0 个 · 未发送 1 个。", exact=True).wait_for()
+        assert len(sends) == 2 and page.locator(".boss-row").count() == 1
+        assert page.get_by_role("button", name="重新核对接收人").is_visible()
+        page.locator(".boss-row input").click()
+        click("今日推荐")
+        page.locator(".boss-row input").first.check()
+        click("去待确认")
+        page.get_by_text("没有可发送的岗位，未发送任何消息。", exact=True).wait_for()
+        assert len(sends) == 2 and not page.get_by_text("一键发送", exact=False).count()
         click("今日推荐")
         page.set_viewport_size({"width": 390, "height": 760})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

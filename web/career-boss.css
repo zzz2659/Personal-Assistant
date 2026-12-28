@@ -21,6 +21,9 @@
 .boss-bottom {position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--rim);padding:14px 0;z-index:1}
 .boss-review>div {padding:14px 0;border-bottom:1px solid var(--line)}
 .boss-warning {color:var(--error)}
+.boss-progress progress {width:100%;height:10px;accent-color:var(--accent)}
+.boss-progress p,.boss-skipped p {overflow-wrap:anywhere;line-height:1.6}
+.boss-skipped summary {cursor:pointer;color:var(--accent)}
 @media(max-width:650px) {
   .boss-tabs {gap:10px}
   .boss-tabs button {font-size:13px;padding:6px 0}

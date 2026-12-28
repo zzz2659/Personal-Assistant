@@ -49,41 +49,130 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
     );
   }
 
-  async function send(kind, items) {
-    if (!items.length || items.some(i => !i.text.trim())) throw Error('请选择岗位并核对消息内容。');
-    let p;
+  let reviewed = null;
+
+  async function checkGreetings() {
+    tab = '待确认';
+    reviewed = null;
+    const items = data.rows.filter(r => r.status === 'new' && selected.has(r.id))
+      .sort((a, b) => b.score - a.score)
+      .map(r => ({id:r.id, text:edits.get(r.id) ?? r.draft}));
+    if (!items.length) { draw(); return; }
+    if (items.some(i => !i.text.trim())) {
+      draw();
+      throw Error('请补全空白招呼语后重新核对。');
+    }
+    const stop = stopButton();
+    body.replaceChildren(heading('正在核对接收人', '请让专用 Edge 窗口保持可见。正在逐岗检查招聘者和已有沟通记录，尚未发送。'), stop);
     try {
-      p = await bossTask('preview', data.revision, {kind, items});
-      if (p.revision !== data.revision) await reload();
+      const p = await bossTask('preview', data.revision, {kind:'hello', items});
+      if (p.revision !== data.revision) data = await load();
+      if (p.revision !== data.revision || p.user !== data.user) throw Error(errors.conflict);
+      for (const r of p.skipped) selected.delete(r.id);
+      reviewed = p;
       notice();
     } catch (e) {
       data = await load();
-      draw(false);
       throw e;
+    } finally {
+      draw(false);
     }
-    const title = {hello: '依次打招呼', reply: '发送回复', resume: '发送简历'}[kind];
-    const review = box('boss-review');
-    for (const r of p.skipped) review.append(box('boss-warning',
-      el('b', '已跳过 · ' + label(r)), el('p', r.reason)));
-    if (!p.items.length) {
-      await confirmView('没有可发送的岗位', '以下岗位均已跳过，未发送消息。', review, '知道了');
-      return;
-    }
-    for (const r of p.items) review.append(box('', el('b', label(r)), el('p', r.text)));
-    const hint = kind === 'hello'
-      ? '官网可能先发送默认招呼，遇到已有消息将暂停核对。仅联系以下招聘者，不附简历。'
-      : '此次授权只对下方接收人和内容有效。';
-    if (!await confirmView(title + ' · ' + p.items.length, 'BOSS 账号 ' + p.user + '。' + hint,
-                           review, '确认' + title)) return;
-    const stop = el('button', '停止后续发送');
+  }
+
+  function stopButton(sending = false) {
+    const stop = el('button', sending ? '停止后续发送' : '停止核对');
     stop.onclick = async () => {
-      await load('stop');
-      stop.textContent = '已请求停止，当前操作可能已发出';
+      stop.disabled = true;
+      try {
+        await load('stop');
+        stop.textContent = sending ? '已请求停止，当前操作可能已发出' : '正在停止核对…';
+      } catch (e) {
+        stop.disabled = false;
+        notice(e.message);
+      }
     };
-    body.replaceChildren(heading('正在' + title, '请勿操作独立 Edge 窗口。发送结果不明确时将暂停。'), stop);
+    return stop;
+  }
+
+  function skippedList(skipped) {
+    const section = el('details', '', 'boss-skipped');
+    section.append(el('summary', '已跳过 ' + skipped.length + ' 个岗位 · 查看原因'));
+    for (const r of skipped) section.append(el('p', label(r) + ' · ' + r.reason));
+    return section;
+  }
+
+  async function sendGreetings() {
+    const p = reviewed;
+    if (!p?.ticket || p.revision !== data.revision || p.user !== data.user) throw Error(errors.expired);
+    const targets = p.items.filter(r => selected.has(r.id));
+    const items = targets.map(r => ({id:r.id, text:(edits.get(r.id) ?? r.text).trim()}));
+    if (!items.length || items.length !== selected.size || items.some(i => !i.text))
+      throw Error('请重新核对所选岗位与招呼语。');
+    reviewed = null;
+    const bar = el('progress'), detail = el('p'), stop = stopButton(true);
+    bar.max = items.length;
+    bar.value = 0;
+    bar.setAttribute('aria-label', '发送进度');
+    detail.setAttribute('aria-live', 'polite');
+    const show = (index, count) => {
+      bar.value = count;
+      detail.textContent = '已发送 ' + count + ' / ' + items.length + ' · ' + label(targets[index - 1]);
+    };
+    show(1, 0);
+    body.replaceChildren(heading('正在依次打招呼', '请让专用 Edge 窗口保持可见，勿操作页面。结果不明时将暂停，未发送的岗位会保留。'),
+      box('boss-progress', bar, detail), stop);
+    window.scrollTo(0, 0);
+    let active = true, timer, failure;
+    const poll = async () => {
+      try {
+        const progress = await load('progress');
+        if (active && progress.stage === 'sending' && progress.total === items.length)
+          show(progress.index, progress.count);
+      } catch { /* The final state comes from the stored records. */ }
+      if (active) timer = setTimeout(poll, 600);
+    };
+    try {
+      let ticket = p.ticket;
+      stop.disabled = true;
+      if (items.length !== p.items.length || items.some((item,i) => item.text !== p.items[i].text)) {
+        const revised = await load('preview', {revision:data.revision, kind:'hello', ticket, items});
+        ticket = revised.ticket;
+      }
+      stop.disabled = false;
+      timer = setTimeout(poll, 300);
+      data = await mutation('send', {ticket});
+    } catch (e) {
+      failure = e;
+      data = await load();
+    } finally {
+      active = false;
+      clearTimeout(timer);
+      stop.disabled = true;
+    }
+    const statuses = new Map(data.rows.map(r => [r.id, r.status]));
+    const sent = items.filter(i => ['sent','reply'].includes(statuses.get(i.id))).length;
+    const unknown = items.filter(i => statuses.get(i.id) === 'unknown').length;
+    tab = sent === items.length ? '已沟通' : '待确认';
+    draw(false);
+    if (p.skipped.length) body.prepend(skippedList(p.skipped));
+    const result = '已发送 ' + sent + ' 个 · 跳过 ' + p.skipped.length + ' 个 · 待核实 ' +
+      unknown + ' 个 · 未发送 ' + (items.length - sent - unknown) + ' 个。';
+    notice(result + (unknown ? '请先核对官网记录，系统不会自动重发。' : '') +
+      (failure ? ' ' + failure.message : ''), !failure && !unknown);
+  }
+
+  async function send(kind, items) {
+    if (!items[0].text.trim()) throw Error('请核对消息内容。');
+    const p = await bossTask('preview', data.revision, {kind, items});
+    notice();
+    const title = kind === 'reply' ? '发送回复' : '发送简历';
+    const review = box('boss-review');
+    for (const r of p.items) review.append(box('', el('b', label(r)), el('p', r.text)));
+    if (!await confirmView(title + ' · ' + p.items.length,
+      'BOSS 账号 ' + p.user + '。此次授权只对下方接收人和内容有效。', review, '确认' + title)) return;
+    body.replaceChildren(heading('正在' + title, '请勿操作独立 Edge 窗口。发送结果不明确时将暂停。'), stopButton(true));
     try {
       data = await mutation('send', {ticket:p.ticket});
-      if (kind === 'hello') tab = '已沟通';
       notice('本次操作已结束，请核对记录。', true);
     } finally {
       await reload();
@@ -158,6 +247,8 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
   }
 
   function draw(showIssue = true) {
+    if (tab !== '待确认' || reviewed?.revision !== data.revision) reviewed = null;
+    const recipients = new Map(reviewed?.items.map(r => [r.id, r]) || []);
     const p = data.settings;
     const fresh = data.rows.filter(r => r.status === 'new').sort((a,b) => b.score - a.score);
     const sent = data.rows.filter(r => ['sent','reply'].includes(r.status));
@@ -189,6 +280,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
     tabs.classList.add('boss-tabs');
     for (const name of ['今日推荐','待确认','已沟通','收到回复','手动分析与看板']) {
       const btn = action(name, async () => {
+        if (name === '待确认') return checkGreetings();
         tab = name; draw();
         if (name === '手动分析与看板') manualBoss(await list('board'));
       });
@@ -205,8 +297,10 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       ? [...pending,...fresh.filter(r => selected.has(r.id))] : tab === '已沟通' ? sent : replies;
     if (sent.length && ['已沟通','收到回复'].includes(tab))
       body.append(buttons(action('检查回复', () => run('refresh')), el('small', '仅核对已沟通岗位，打开会话可能标为已读。')));
+    if (reviewed?.skipped.length) body.append(skippedList(reviewed.skipped));
     if (!rows.length) {
-      const tip = !data.bound ? '先在独立 Edge 窗口登录你的 BOSS 账号。'
+      const tip = reviewed?.skipped.length ? '没有可发送的岗位，未发送任何消息。'
+        : !data.bound ? '先在独立 Edge 窗口登录你的 BOSS 账号。'
         : !verified ? '点击「立即筛选」核验登录，验证通过后自动继续。'
         : !data.last ? '点击「立即筛选」，匹配的实习岗位会显示在这里。'
         : tab === '待确认' ? '在今日推荐中勾选要联系的岗位。'
@@ -218,13 +312,18 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
     const all = check('全选', false);
     const count = el('b');
     const checks = new Map();
-    const review = tab === '今日推荐' ? action('去待确认', () => {
-      tab = '待确认'; draw(); window.scrollTo(0, 0);
-    }, 'solid') : action('预览招呼语', () => send('hello',
-      fresh.filter(r => selected.has(r.id)).map(r => ({id:r.id,text:edits.get(r.id) ?? r.draft}))), 'solid');
+    const checking = tab === '待确认';
+    const review = !checking ? action('去待确认', checkGreetings, 'solid')
+      : reviewed ? action('', sendGreetings, 'solid') : action('重新核对接收人', checkGreetings, 'solid');
     const update = () => {
       count.textContent = '已选 ' + selected.size + ' 个岗位';
       review.disabled = !selected.size;
+      if (checking && reviewed) {
+        const available = eligible.filter(r => recipients.has(r.id) && (edits.get(r.id) ?? r.draft).trim());
+        review.textContent = '一键发送（' + available.length + '）';
+        review.disabled = !available.length || available.length !== selected.size;
+        if (available.length !== selected.size) count.textContent = '请补全招呼语或取消勾选';
+      }
       all.checked = !!eligible.length && eligible.every(r => selected.has(r.id));
       all.indeterminate = !!selected.size && !all.checked;
     };
@@ -238,7 +337,9 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       };
       body.append(box('row', buttons(all, el('span', '全选')), el('small', '按匹配分排序 · 排除近 30 天已打招呼的岗位')));
     } else if (eligible.length) {
-      body.append(el('small', '预览时自动核对接收人，无法确认的岗位会跳过。确认后才会发送。'));
+      body.append(el('small', reviewed
+        ? '发送账号 ' + reviewed.user + ' · 请核对接收人和招呼语。点击后直接依次发送，不附简历。官网可能先发送默认招呼。'
+        : '请重新核对接收人，尚未发送。'));
     }
     const cards = box('boss-list');
     for (const r of rows) {
@@ -254,7 +355,8 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       }
       head.append(el('b', r.company + ' · ' + r.title));
       const row = box('boss-row', box('row', head, el('b', r.score + ' 分', 'boss-score')),
-        el('small', [r.city, r.salary, r.recruiter].filter(Boolean).join(' · ')),
+        el('small', [r.city, r.salary, recipients.has(r.id)
+          ? '接收人 ' + recipients.get(r.id).recruiter : r.recruiter].filter(Boolean).join(' · ')),
         el('p', r.reason));
       const more = el('details');
       more.append(el('summary', '查看详情'), el('p', r.detail), action('带入模拟面试', () => useJob(r.title, r.detail)));
@@ -266,7 +368,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       if (r.status === 'new') {
         const draft = input('招呼语 ' + label(r), '填写打招呼内容', 350, true);
         draft.value = edits.get(r.id) ?? r.draft;
-        draft.oninput = () => edits.set(r.id, draft.value);
+        draft.oninput = () => { edits.set(r.id, draft.value); update(); };
         draft.hidden = tab !== '待确认';
         if (tab === '今日推荐') tools.append(action('编辑招呼语', () => {
           draft.hidden = !draft.hidden;

@@ -210,7 +210,7 @@
       } catch { /* The foreground request reports connection failures. */ }
       if (running) timer = setTimeout(update, 1000);
     };
-    notice(reviewing ? '正在准备发送预览，尚未发送。' :
+    notice(reviewing ? '正在核对接收人，尚未发送。' :
       scanning ? '正在核验登录并筛选 BOSS 岗位…' : '正在核验 BOSS 登录…', true);
     timer = setTimeout(update, 650);
     try {

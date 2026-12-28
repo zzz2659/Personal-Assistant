@@ -31,6 +31,7 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.svc = Boss(self.root)
         self.svc.accounts.write([dict(id="a" * 32, revision="v", alias="示例", site=SITE, url=URL)])
         self.edge = self.svc.edge = AsyncMock()
+        self.edge.inspect.side_effect = lambda a, row, user: (row["recruiter"], row["detail"])
         self.now = "2026-01-01 08:00"
         self.svc.clock = lambda: self.now
         self.edge.read.return_value = ("模拟账号", [card(i) for i in range(55)], False)
@@ -118,6 +119,68 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
             await self.call("send", ticket=p["ticket"], confirmed=True)
         with self.assertRaises(Failure):
             await self.preview(1, kind="resume")
+
+    async def test_final_edit_and_uncheck(self):
+        self.edge.read.return_value = ("模拟账号", [card(i, recruiter="") for i in range(3)], False)
+        self.edge.inspect.side_effect = [("甲", ""), Failure("boss_page"), ("乙", "")]
+        await self.call("scan", confirmed=True)
+        review = await self.preview(0, 1, 2)
+        self.assertEqual([r["id"] for r in review["skipped"]], ["role1"])
+        deadline = self.svc.ticket[1]
+        edited = await self.call(
+            "preview",
+            ticket=review["ticket"],
+            kind="hello",
+            items=[dict(id="role2", text="改过的招呼语")],
+        )
+        self.assertEqual(self.svc.ticket[1], deadline)
+        self.assertNotEqual(edited["ticket"], review["ticket"])
+        self.assertEqual(self.edge.inspect.await_count, 3)
+        self.edge.deliver.assert_not_awaited()
+        await self.call("send", ticket=edited["ticket"], confirmed=True)
+        self.edge.deliver.assert_awaited_once()
+        call = self.edge.deliver.await_args.args
+        self.assertEqual((call[1]["id"], call[1]["recruiter"], call[-1]), ("role2", "乙", "改过的招呼语"))
+        with self.assertRaises(Failure):
+            await self.call("send", ticket=edited["ticket"], confirmed=True)
+
+    async def test_reject_recipient_change_or_expired_edit(self):
+        await self.call("scan", confirmed=True)
+        original = dict(id="role0", text="测试")
+        for items in (
+            [dict(original, recruiter="其他人")],
+            [dict(original, id="role3")],
+            [original, original],
+            [dict(original, text=" ")],
+            [],
+        ):
+            p = await self.preview(0, 1)
+            with self.assertRaises(Failure):
+                await self.call("preview", ticket=p["ticket"], kind="hello", items=items)
+            self.assertIsNone(self.svc.ticket)
+        p = await self.preview(0)
+        with patch("assistant.modules.career.boss.monotonic", return_value=self.svc.ticket[1] + 1):
+            with self.assertRaises(Failure):
+                await self.call("preview", ticket=p["ticket"], kind="hello", items=[original])
+        self.edge.deliver.assert_not_awaited()
+
+    async def test_stop_during_send(self):
+        await self.call("scan", confirmed=True)
+        p = await self.preview(0, 1, 2)
+
+        async def deliver(*args):
+            progress = (await self.svc.invoke(dict(op="progress")))["result"]
+            self.assertEqual(progress["stage"], "sending")
+            self.assertEqual(progress["total"], 3)
+            if progress["index"] == 2:
+                self.assertEqual(progress["count"], 1)
+                await self.call("stop")
+
+        self.edge.deliver.side_effect = deliver
+        await self.call("send", ticket=p["ticket"], confirmed=True)
+        self.assertEqual([r["status"] for r in self.state["rows"][:3]], ["sent", "sent", "new"])
+        self.assertEqual(self.edge.deliver.await_count, 2)
+        self.assertFalse(self.svc.progress)
 
     async def test_missing_contacts_and_private_template(self):
         self.edge.read.return_value = ("模拟账号", [card(i, recruiter="") for i in range(3)], False)
@@ -276,7 +339,7 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.svc.load(self.svc.account())["archive"][0]["status"], "sent")
 
     async def test_website_history(self):
-        self.edge.read.return_value = ("模拟账号", [card(1, recruiter=""), card(2)], False)
+        self.edge.read.return_value = ("模拟账号", [card(1), card(2)], False)
         await self.call("scan", confirmed=True)
         self.edge.inspect.side_effect = Failure("boss_contacted")
         result = await self.preview(1)

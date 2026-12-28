@@ -224,6 +224,8 @@ class Boss:
         raise Failure("conflict")
 
     async def preview(self, body, state, a):
+        if "ticket" in body:
+            return self.revise_greetings(body, state, a)
         self.ticket = None
         self.cancel = False
         try:
@@ -272,23 +274,19 @@ class Boss:
             name = r["recruiter"]
             if kind == "hello":
                 self.report("review", index, len(ready))
-                if not name:
-                    try:
-                        name, _ = await self.edge.inspect(a, r, state["user"])
-                    except Failure as exc:
-                        if exc.code == "boss_contacted":
-                            known.append(dict(r, detail="继续沟通"))
-                            skipped.append(
-                                dict(
-                                    id=r["id"],
-                                    title=r["title"],
-                                    company=r["company"],
-                                    reason="官网显示已沟通",
-                                )
-                            )
-                            continue
-                        if exc.code != "boss_target":
-                            raise
+                try:
+                    name, _ = await self.edge.inspect(a, r, state["user"])
+                except Failure as exc:
+                    if exc.code not in ("boss_target", "boss_page", "boss_contacted"):
+                        raise
+                    reason = "无法读取岗位详情" if exc.code == "boss_page" else "未能确认接收人"
+                    if exc.code == "boss_contacted":
+                        known.append(dict(r, detail="继续沟通"))
+                        reason = "官网显示已沟通"
+                    skipped.append(
+                        dict(id=r["id"], title=r["title"], company=r["company"], reason=reason)
+                    )
+                    continue
                 if not name or (r["company"], name) in people:
                     skipped.append(
                         dict(
@@ -331,7 +329,7 @@ class Boss:
             )
         )
 
-    async def send(self, body, state, a):
+    def consume_ticket(self, body, state, a):
         ticket, self.ticket = self.ticket, None
         if (
             not ticket
@@ -341,15 +339,41 @@ class Boss:
             or ticket[3] != state["revision"]
         ):
             raise Failure("expired")
-        kind, items = ticket[4:]
+        return ticket
+
+    def revise_greetings(self, body, state, a):
+        # Allow edits and removals only. Never accept client-supplied recipients or
+        # extend the original review deadline when binding the final message text.
+        _, deadline, _, revision, kind, reviewed = self.consume_ticket(body, state, a)
+        edits = body.get("items")
+        if kind != "hello" or body.get("kind") != kind or not isinstance(edits, list):
+            raise Failure("invalid")
+        if not 1 <= len(edits) <= len(reviewed):
+            raise Failure("invalid")
+        remaining = {item["id"]: item for item in reviewed}
+        items = []
+        for edit in edits:
+            if not isinstance(edit, dict) or set(edit) != {"id", "text"}:
+                raise Failure("invalid")
+            original = remaining.pop(string(edit["id"], 100), None)
+            if not original:
+                raise Failure("conflict")
+            items.append(dict(original, text=string(edit["text"], 350)))
+        token = uuid4().hex
+        self.ticket = (token, deadline, a, revision, kind, items)
+        return dict(result=dict(ticket=token, items=items, revision=revision))
+
+    async def send(self, body, state, a):
+        kind, items = self.consume_ticket(body, state, a)[4:]
         self.cancel = False
         try:
-            for item in items:
+            for index, item in enumerate(items, 1):
                 if self.cancel:
                     break
                 if self.account() != a or (kind == "hello" and state["day"] != self.clock()[:10]):
                     raise Failure("conflict")
                 row = self.find(state, item["id"])
+                self.report("sending", index, len(items), index - 1)
                 if kind == "hello":
                     row["recruiter"] = item["recruiter"]
                     row["attempted_on"] = self.clock()[:10]
@@ -361,7 +385,9 @@ class Boss:
                 await self.edge.deliver(a, row, state["user"], kind, item["text"])
                 self.finish(row, True)
                 self.save(state)
+                self.report("sending", index, len(items), index)
         finally:
+            self.progress = {}
             await self.edge.close()
 
     def finish(self, row, success):
