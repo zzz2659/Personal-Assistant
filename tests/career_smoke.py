@@ -51,9 +51,6 @@ def server(folder):
             for i in range(55)
         ], False
 
-    async def fake_open(self, account, url):
-        return None
-
     async def fake_inspect(self, account, job, user):
         assert user == "示例用户" and job["id"] == "job0000"
         return "招聘专员 1", job["detail"]
@@ -61,12 +58,12 @@ def server(folder):
     async def fake_show(self, account, job):
         assert account["id"] and (job is None or job["id"] == "job0000")
 
-    async def fake_deliver(self, page, row, user, kind, text):
+    async def fake_deliver(self, account, row, user, kind, text):
         assert user == "示例用户" and kind == "hello" and text == "您好，想了解实习岗位。"
 
     BossEdge.login = fake_login
     BossEdge.inspect, BossEdge.show = fake_inspect, fake_show
-    BossEdge.read, BossEdge.open, BossEdge.deliver = fake_read, fake_open, fake_deliver
+    BossEdge.read, BossEdge.deliver = fake_read, fake_deliver
     from tests.test_desktop import FakeModel
 
     class Coach(FakeModel):

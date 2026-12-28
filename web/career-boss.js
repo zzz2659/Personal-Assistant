@@ -54,6 +54,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
     let p;
     try {
       p = await bossTask('preview', data.revision, {kind, items});
+      if (p.revision !== data.revision) await reload();
       notice();
     } catch (e) {
       data = await load();
@@ -235,7 +236,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
         }
         update();
       };
-      body.append(box('row', buttons(all, el('span', '全选')), el('small', '按匹配分排序 · 仅依据可见信息')));
+      body.append(box('row', buttons(all, el('span', '全选')), el('small', '按匹配分排序 · 排除近 30 天已打招呼的岗位')));
     } else if (eligible.length) {
       body.append(el('small', '预览时自动核对接收人，无法确认的岗位会跳过。确认后才会发送。'));
     }

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 from assistant.contracts.ports import Failure
 from assistant.domains.career.boss import DEFAULT, preferences, shortlist
 from assistant.modules.career.boss import Boss, SITE, URL
-from assistant.adapters.boss import BossEdge, detail, JOBS, CHAT
+from assistant.adapters.boss import BossEdge, detail
 from assistant.adapters import boss_reader
 
 
@@ -197,7 +197,7 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.svc.edge = BossEdge(self.root)
         with self.assertRaises(Failure):
             await self.call("login")
-        user = dict(user="模拟账号", redirected=True)
+        user = dict(user="模拟账号", redirected=True, resumed=True)
         item = dict(
             id="role1", title="Java 实习", company="示例公司", body="Java 实习\n面议\n本科\n示例公司\n上海·浦东"
         )
@@ -212,6 +212,7 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
             self.now = "2026-01-01 10:00"
             await self.svc.tick()
             self.assertEqual(read.await_count, 1)
+            self.assertEqual(read.await_args.args[2], boss_reader.JOBS)
             await self.call("scan", confirmed=True)
             self.assertEqual([c.args[3] for c in read.await_args_list], ["login", "scan", "scan"])
             self.assertEqual((self.state["seen"], self.state["added"]), (1, 1))
@@ -252,61 +253,72 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.call("list"))["rows"]), 50)
         self.assertFalse(self.svc.progress)
 
-    async def test_offline_browser(self):
-        from playwright.async_api import async_playwright
+    async def test_rolling_month(self):
+        self.edge.read.return_value = ("模拟账号", [card(1)], False)
+        await self.call("scan", confirmed=True)
+        p = await self.preview(1)
+        await self.call("send", ticket=p["ticket"], confirmed=True)
+        self.assertEqual(self.state["rows"][0]["contacted_on"], "2026-01-01")
+        self.svc = Boss(self.root)
+        self.svc.edge = self.edge
+        self.svc.clock = lambda: self.now
+        self.edge.read.return_value = (
+            "模拟账号",
+            [card(1), card(2, company=" 示例公司１ ", title="JAVA 后端实习")],
+            False,
+        )
+        self.now = "2026-01-30 09:00"
+        await self.call("scan", confirmed=True)
+        self.assertEqual([r["status"] for r in self.state["rows"]], ["sent"])
+        self.now = "2026-01-31 09:00"
+        await self.call("scan", confirmed=True)
+        self.assertEqual([r["status"] for r in self.state["rows"]], ["new"])
+        self.assertEqual(self.svc.load(self.svc.account())["archive"][0]["status"], "sent")
 
+    async def test_website_history(self):
+        self.edge.read.return_value = ("模拟账号", [card(1, recruiter=""), card(2)], False)
+        await self.call("scan", confirmed=True)
+        self.edge.inspect.side_effect = Failure("boss_contacted")
+        result = await self.preview(1)
+        self.assertFalse(result["ticket"])
+        self.assertEqual([r["id"] for r in (await self.call("list"))["rows"]], ["role2"])
+        self.edge.read.return_value = ("模拟账号", [card(2, detail="继续沟通")], False)
+        await self.call("scan", confirmed=True)
+        self.assertFalse(self.state["rows"])
+        self.now = "2026-01-30 09:01"
+        self.edge.read.return_value = ("模拟账号", [card(1), card(3, company="示例公司2")], False)
+        await self.call("scan", confirmed=True)
+        self.assertFalse(self.state["rows"])
+        self.edge.deliver.assert_not_awaited()
+
+    async def test_unprompted_redirect_does_not_restart(self):
+        with patch.object(
+            boss_reader, "snapshot", return_value=dict(user="模拟账号", redirected=True)
+        ) as visit:
+            with self.assertRaises(Failure):
+                await boss_reader.read_jobs(None, {}, DEFAULT, "", True, lambda *args: None)
+            visit.assert_awaited_once()
+
+    async def test_window_contract(self):
         edge = BossEdge(self.root)
         row = card(1)
-        user = '<div id="header"><div class="nav-figure"><span class="label-text">模拟账号</span></div></div>'
-        fixture = '<div class="job-card-wrapper"><a href="/job_detail/role1.html"><b class="job-name">Java 后端实习</b></a><div class="company-name">示例公司1</div><span class="boss-name">招聘者1</span></div>'
-        job = '<div class="job-banner"><h1>Java 后端实习</h1></div><div class="company-name">示例公司1</div><div class="job-boss-name">招聘者1</div><a href="/web/geek/chat">立即沟通</a>'
-        chat = """<div class="chat-position">示例公司1<br>Java 后端实习<br>招聘者1</div>
-          <textarea id="chat-input"></textarea><button onclick="
-            let out=document.createElement('div');out.className='message-item item-myself';
-            out.appendChild(document.createElement('span')).innerText=document.querySelector('textarea').value;
-            document.body.appendChild(out)">发送</button>"""
-        job += '<div class="job-sec-text">Java 后端实习要求</div>'
-
-        async def serve(route):
-            url = route.request.url
-            html = (
-                fixture
-                if url.startswith(JOBS)
-                else job
-                if url == detail("role1")
-                else chat
-                if url == CHAT
-                else ""
-            )
-            await route.fulfill(
-                status=200, body=user + html, content_type="text/html; charset=utf-8"
-            )
-
-        async with async_playwright() as pw:
-            browser = await pw.chromium.launch(channel="msedge", headless=True)
-            context = await browser.new_context(service_workers="block")
-            await context.route("**/*", serve)
-            page = await context.new_page()
-            page.set_default_timeout(1500)
-            await page.goto(JOBS)
-            edge.open = AsyncMock(return_value=page)
-            who = await edge.identify(page)
-            self.assertEqual(who, "模拟账号")
-            await page.goto(detail("role1"))
-            self.assertEqual(await edge.inspect({}, row, who), ("招聘者1", "Java 后端实习要求"))
+        user = "模拟账号"
+        with patch.object(boss_reader, "snapshot") as visit:
+            for response in [
+                dict(user="其他人"),
+                dict(user=user, recruiter="其他人"),
+                dict(user=user, contacted=True),
+            ]:
+                visit.return_value = response
+                with self.assertRaises(Failure):
+                    await edge.inspect({}, row, user)
+            visit.return_value = dict(user=user, recruiter=row["recruiter"])
+            self.assertEqual(await edge.inspect({}, row, user), (row["recruiter"], row["detail"]))
+            self.assertEqual(visit.await_args.args[2], detail("role1"))
             with self.assertRaises(Failure):
-                await edge.deliver(page, dict(row, recruiter="其他人"), who, "hello", "禁止发送")
-            await edge.deliver(page, row, who, "hello", "核验招呼")
-            self.assertEqual(await page.locator(".item-myself").inner_text(), "核验招呼")
-            job = job.replace("立即沟通", "继续沟通")
-            chat += '<div class="chat-conversation"><div class="message-item item-friend">可以聊聊吗</div></div>'
+                await edge.deliver({}, row, user, "hello", "示例")
+            visit.return_value = dict(user=user, delivered=True)
+            await edge.deliver({}, row, user, "hello", "示例")
+            self.assertEqual(visit.await_args.args[-1]["recruiter"], row["recruiter"])
             with self.assertRaises(Failure):
-                await edge.deliver(page, dict(row, incoming="旧消息"), who, "reply", "不应发出")
-            await edge.deliver(page, dict(row, incoming="可以聊聊吗"), who, "reply", "可以")
-            self.assertEqual(await page.locator(".item-myself").inner_text(), "可以")
-            chat += """<div class="resume-current">示例.pdf</div><button
-                onclick="this.innerText='简历发送成功'">发送简历</button>"""
-            with self.assertRaises(Failure):
-                await edge.deliver(page, row, who, "resume", "不匹配.pdf")
-            await edge.deliver(page, row, who, "resume", "示例.pdf")
-            await browser.close()
+                await edge.deliver({}, dict(row, recruiter=""), user, "hello", "示例")

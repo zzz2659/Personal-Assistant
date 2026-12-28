@@ -65,6 +65,7 @@ document.addEventListener('keydown', (e) => {
 const phase = { ready: '待开始', active: '进行中', paused: '已暂停', done: '已结束' };
 const errors = {
   boss_login: '官网要求登录或验证。点「核验登录」完成验证，原有推荐会保留。',
+  boss_verification: 'BOSS 官网反复要求验证，助手已停止本次操作。请稍后在「账号与登录」进入官网核对，原有推荐已保留。',
   boss_cancelled: '登录或筛选窗口已关闭，本次操作已停止。可重新点击「立即筛选」。',
   boss_account: '官网显示的账号与上次核验不一致。请在「账号与登录」打开官网核对，未替换原账号。',
   boss_page: '无法核实 BOSS 页面或操作结果。已停止，请到官网核实后再继续。',

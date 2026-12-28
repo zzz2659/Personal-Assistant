@@ -1,5 +1,7 @@
 """Local matching for visible BOSS vacancies. No model calls or network access."""
 import re
+from datetime import date
+from unicodedata import normalize
 from assistant.contracts.ports import Failure, integer
 from assistant.domains.career.evidence import SKILLS
 
@@ -42,10 +44,60 @@ def skills(text):
 
 
 def key(row):
-    return tuple(re.sub(r"\s+", "", row[k]).casefold() for k in ("company", "title"))
+    return tuple(
+        re.sub(r"\s+", "", normalize("NFKC", row[k])).casefold() for k in ("company", "title")
+    )
 
 
-def shortlist(cards, prefs, history, board):
+def recent(row, today):
+    # Older records have the recommendation day only. Never expire an uncertain send.
+    if row["status"] not in ("sent", "reply", "observed"):
+        return True
+    try:
+        when = date.fromisoformat(row.get("contacted_on") or row["day"])
+        return (date.fromisoformat(today) - when).days < 30
+    except (ValueError, TypeError, KeyError):
+        return True
+
+
+def contacted(card):
+    return bool(re.search("继续沟通|已沟通|已打招呼", card["detail"]))
+
+
+def observed(cards, previous, today):
+    records = {r["id"]: r for r in previous if recent(r, today)}
+    for c in cards:
+        if contacted(c):
+            records[c["id"]] = dict(
+                id=c["id"],
+                company=c["company"],
+                title=c["title"],
+                status="observed",
+                recruiter="",
+                contacted_on=today,
+            )
+    return list(records.values())
+
+
+def visible_rows(state, today):
+    history = [
+        r
+        for r in [*state["rows"], *state.get("observed", [])]
+        if r["status"] != "new" and recent(r, today)
+    ]
+    ids = {r["id"] for r in history}
+    titles = {key(r) for r in history}
+    return [
+        r
+        for r in state["rows"]
+        if r["status"] != "new"
+        or (r["day"] == today and r["id"] not in ids and key(r) not in titles)
+    ]
+
+
+def shortlist(cards, prefs, history, board, today=None):
+    if today:
+        history = [r for r in history if recent(r, today)]
     used = {key(r) for r in history}
     used.update(
         key(dict(company=b["company"], title=b["role"]))
@@ -73,7 +125,8 @@ def shortlist(cards, prefs, history, board):
             or card["id"] in ids
             or key(card) in used
             or "实习" not in text
-            or re.search("继续沟通|已沟通|职位关闭|已下线|停止招聘|不招实习", text)
+            or contacted(card)
+            or re.search("职位关闭|已下线|停止招聘|不招实习", text)
             or (cities and "全国" not in cities and not any(c in card["city"] for c in cities))
         ):
             continue

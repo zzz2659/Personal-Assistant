@@ -1,105 +1,160 @@
-"""One Edge profile per BOSS binding. Only the blank session window is hidden."""
+"""Native Edge windows. The browser owns the session, including all site verification."""
 import asyncio
 from contextlib import suppress
-from uuid import uuid4
+from pathlib import Path
+import psutil
+import win32api
+import win32con
 import win32gui
 import win32process
-
-from assistant.adapters.application_window import Window
+import pywintypes
+from assistant.adapters.career_edge import open_window, edge_path, profile_dir
 from assistant.contracts.ports import Failure
 
 
-async def window_handle(page):
-    # Locate only our own freshly created blank window, before loading any site.
-    marker = "PA-" + uuid4().hex
-    if not page.url.startswith("about:blank"):
-        raise Failure("applyedge")
-    await page.evaluate("marker => { document.title = marker }", marker)
-    for _ in range(30):
-        found = []
+def windows(pid):
+    found = set()
 
-        def check(handle, _):
-            if win32gui.GetClassName(
-                handle
-            ) == "Chrome_WidgetWin_1" and marker in win32gui.GetWindowText(handle):
-                found.append(handle)
+    def collect(hwnd, _):
+        with suppress(pywintypes.error):
+            if (
+                win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                and win32gui.GetClassName(hwnd) == "Chrome_WidgetWin_1"
+                and win32gui.IsWindowVisible(hwnd)
+            ):
+                found.add(hwnd)
 
-        win32gui.EnumWindows(check, None)
-        if len(found) == 1:
-            return found[0]
-        await asyncio.sleep(0.1)
-    raise Failure("applyedge")
+    win32gui.EnumWindows(collect, None)
+    return found
+
+
+def existing_browser(folder, uid):
+    """Reattach after a service restart only to the exact dedicated browser."""
+    profile = profile_dir(folder, uid)
+    exe = edge_path()
+    for process in psutil.process_iter(["name"]):
+        if process.info["name"] != "msedge.exe":
+            continue
+        with suppress(psutil.Error, OSError):
+            if Path(process.exe()) != exe:
+                continue
+            args = process.cmdline()[1:]
+            if any(arg.startswith("--type=") for arg in args):
+                continue
+            if [
+                Path(arg.split("=", 1)[1]) for arg in args if arg.startswith("--user-data-dir=")
+            ] == [profile]:
+                return process
+    return None
+
+
+class NativeWindow:
+    def __init__(self, pid, handle):
+        self.pid, self.handle = pid, handle
+
+    def is_closed(self):
+        try:
+            return (
+                not win32gui.IsWindow(self.handle)
+                or win32process.GetWindowThreadProcessId(self.handle)[1] != self.pid
+            )
+        except pywintypes.error:
+            return True
+
+    def focus(self):
+        if not self.is_closed():
+            with suppress(pywintypes.error):
+                if win32gui.IsIconic(self.handle):
+                    win32gui.ShowWindow(self.handle, win32con.SW_RESTORE)
+                win32gui.SetForegroundWindow(self.handle)
+
+    def fit(self):
+        # A saved window position can put the sign-in panel below the current monitor.
+        with suppress(pywintypes.error):
+            monitor = win32api.MonitorFromWindow(self.handle, win32con.MONITOR_DEFAULTTONEAREST)
+            left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+            x, y, x2, y2 = win32gui.GetWindowRect(self.handle)
+            if (
+                x < left - 12
+                or y < top - 12
+                or x2 > right + 12
+                or y2 > bottom + 12
+                or x2 - x < min(1200, right - left)
+            ):
+                win32gui.ShowWindow(self.handle, win32con.SW_MAXIMIZE)
+
+    async def close(self):
+        if not self.is_closed():
+            with suppress(pywintypes.error):
+                win32gui.PostMessage(self.handle, win32con.WM_CLOSE, 0, 0)
+            for _ in range(30):
+                if self.is_closed():
+                    break
+                await asyncio.sleep(0.05)
 
 
 class BossSession:
     def __init__(self, folder):
         self.folder = folder
-        self.window = Window()
-        self.uid = None
-        self.work = None
-        self.handle = None
-        self.pid = None
+        self.uid = self.browser = self.keeper = self.work = None
+        self.manual = {}
+
+    async def _created(self, before):
+        for _ in range(100):
+            if not self.browser.is_running():
+                break
+            created = windows(self.browser.pid) - before
+            if len(created) == 1:
+                return NativeWindow(self.browser.pid, created.pop())
+            if len(created) > 1:
+                break
+            await asyncio.sleep(0.1)
+        raise Failure("applyedge")
 
     async def ensure(self, account):
         uid = account["id"]
-        if self.uid == uid and self.window.context and not self.window.page.is_closed():
+        if self.uid == uid and self.browser.is_running() and not self.keeper.is_closed():
             return
         await self.shutdown()
+        existing = await asyncio.to_thread(existing_browser, self.folder, uid)
+        before = windows(existing.pid) if existing else set()
+        opened = open_window(self.folder, uid, "about:blank")
         try:
-            await self.window.start(self.folder, uid, {"url": "about:blank"})
-            handle = await window_handle(self.window.page)
-            self.pid = win32process.GetWindowThreadProcessId(handle)[1]
-            win32gui.ShowWindow(handle, 0)
-            self.uid = uid
-        except BaseException:
-            await self.shutdown()
-            raise
-
-    async def separate(self):
-        context = self.window.context
-        marker = "about:blank#" + uuid4().hex
-        channel = await context.new_cdp_session(self.window.page)
-        try:
-            async with context.expect_page(lambda p: p.url == marker, timeout=8000) as opened:
-                await channel.send("Target.createTarget", {"url": marker, "newWindow": True})
-            page = await opened.value
-            page.set_default_timeout(5000)
-            return page
-        finally:
-            await channel.detach()
+            self.browser = existing or psutil.Process(opened.pid)
+        except psutil.Error:
+            raise Failure("applyedge") from None
+        keeper = await self._created(before)
+        self.keeper = keeper
+        self.uid = uid
+        # Keep the session alive without hiding any site or verification prompt.
+        win32gui.ShowWindow(keeper.handle, win32con.SW_HIDE)
 
     async def navigate(self, account, url, *, manual=False):
         await self.ensure(account)
-        if manual or self.work is None:
-            page = await self.separate()
-            if not manual:
-                self.work = page
-                self.handle = await window_handle(page)
-                if win32process.GetWindowThreadProcessId(self.handle)[1] != self.pid:
-                    raise Failure("applyedge")
-        elif self.work.is_closed():
-            raise Failure("boss_cancelled")
+        self.manual = {k: v for k, v in self.manual.items() if not v.is_closed()}
+        if manual and url in self.manual:
+            self.manual[url].focus()
+            return self.manual[url]
+        if not manual:
+            await self.release()
+        before = windows(self.browser.pid)
+        open_window(self.folder, self.uid, url)
+        window = await self._created(before)
+        window.fit()
+        if manual:
+            self.manual[url] = window
         else:
-            page = self.work
-        try:
-            await page.goto(
-                url, wait_until="commit" if manual else "domcontentloaded", timeout=22000
-            )
-        except Exception:
-            if page.is_closed():
-                raise Failure("boss_cancelled") from None
-            if page.url.startswith("about:blank"):
-                await page.close()
-            raise Failure("boss_page") from None
-        return page
+            self.work = window
+        return window
 
     async def release(self):
-        page, self.work, self.handle = self.work, None, None
-        if page and not page.is_closed():
-            with suppress(Exception):
-                await page.close()
+        if self.work:
+            await self.work.close()
+            self.work = None
 
     async def shutdown(self):
-        self.uid = None
         await self.release()
-        await self.window.close()
+        if self.keeper:
+            await self.keeper.close()
+        self.manual.clear()
+        self.uid = self.browser = self.keeper = None

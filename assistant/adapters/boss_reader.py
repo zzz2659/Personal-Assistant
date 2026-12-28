@@ -1,4 +1,4 @@
-"""Read only the account menu and public job cards in a dedicated, visible Edge window."""
+"""Inspect visible Edge controls. Only confirmed operations receive a contact request."""
 import asyncio
 import json
 import os
@@ -10,7 +10,8 @@ from urllib.parse import quote
 from assistant.contracts.ports import Failure
 from assistant.domains.career.boss import terms
 
-JOBS = "https://www.zhipin.com/web/geek/jobs"
+HOME = "https://www.zhipin.com/"
+JOBS = HOME + "web/geek/jobs"
 HELPER = Path(__file__).resolve().parents[2] / "scripts" / "boss-read.ps1"
 
 
@@ -39,7 +40,7 @@ def card(item):
     )
 
 
-async def snapshot(session, account, url, mode, progress):
+async def snapshot(session, account, url, mode, progress, request=None):
     page = await session.navigate(account, url)
     executable = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     helper = await asyncio.create_subprocess_exec(
@@ -49,12 +50,12 @@ async def snapshot(session, account, url, mode, progress):
         "-File",
         str(HELPER),
         "-BrowserId",
-        str(session.pid),
+        str(page.pid),
         "-WindowHandle",
-        str(session.handle),
+        str(page.handle),
         "-Mode",
         mode,
-        stdin=subprocess.DEVNULL,
+        stdin=asyncio.subprocess.PIPE if request else subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW,
@@ -63,6 +64,10 @@ async def snapshot(session, account, url, mode, progress):
     result = {}
     try:
         async with asyncio.timeout(220):
+            if request:
+                helper.stdin.write(json.dumps(request, ensure_ascii=True).encode("ascii"))
+                await helper.stdin.drain()
+                helper.stdin.close()
             async for line in helper.stdout:
                 event = json.loads(line.decode("utf-8-sig"))
                 if event.get("stage") in ("waiting", "resumed"):
@@ -91,6 +96,7 @@ def check_account(result, expected):
 
 
 async def login(session, account, expected, progress):
+    # The marketing homepage does not consistently expose an accessible account menu.
     result = await snapshot(session, account, JOBS, "login", progress)
     return check_account(result, expected)
 
@@ -105,7 +111,7 @@ async def read_jobs(session, account, prefs, expected, interactive, progress):
         try:
             result = await snapshot(session, account, url, mode, progress)
             expected = check_account(result, expected)
-            if result.get("redirected") and interactive:
+            if result.get("redirected") and result.get("resumed") and interactive:
                 # Sign-in can discard the search query. Resume the original read once.
                 progress("reading", index, len(queries), len(cards))
                 result = await snapshot(session, account, url, mode, progress)

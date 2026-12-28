@@ -1,8 +1,8 @@
-﻿# Inspect a single Edge window launched by the desktop. No input, clicks or browser storage.
+﻿# Inspect one dedicated Edge window. Only a separate confirmed request can contact a recipient.
 param(
     [Parameter(Mandatory=$true)][int]$BrowserId,
     [Parameter(Mandatory=$true)][long]$WindowHandle,
-    [ValidateSet('login','scan','scheduled')][string]$Mode
+    [ValidateSet('login','scan','scheduled','inspect','contact')][string]$Mode
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -53,6 +53,10 @@ function Read-BossCards($doc, $items) {
 }
 
 $watch = [Diagnostics.Stopwatch]::StartNew()
+if ($Mode -in @('inspect','contact')) {
+    . (Join-Path $PSScriptRoot 'boss-contact.ps1')
+    $request = [Console]::In.ReadToEnd() | ConvertFrom-Json
+}
 $browser = Get-Process -Id $BrowserId -ErrorAction SilentlyContinue
 if (!$browser -or $browser.ProcessName -ne 'msedge') {Write-BossEvent @{error='applyedge'}; exit}
 $root = $element::FromHandle([IntPtr]$WindowHandle)
@@ -66,6 +70,8 @@ $verified = ''
 $lastCount = 0
 $scrolls = 0
 $nextCheck = 0
+$lastCheck = ''
+$checkCount = 0
 try {
     while ($watch.Elapsed.TotalSeconds -lt 200) {
         Start-Sleep -Milliseconds 500
@@ -86,6 +92,15 @@ try {
             if (!$doc) {continue}
             $path = Get-BossAddress $doc
             if (!$path) {continue}
+            # Never reload a verification page. Stop on repeated challenges.
+            $uri = [uri]$doc.GetCurrentPropertyValue($value)
+            if ($path -match 'verify|captcha|security' -or $uri.Query -match '[?&]_security_check=') {
+                if ($lastCheck -cne $uri.AbsoluteUri) {
+                    $lastCheck = $uri.AbsoluteUri
+                    $checkCount++
+                }
+                if ($checkCount -ge 4) {$problem='boss_verification'; break}
+            }
             $items = @(Find-BossControls $doc $types::ListItem)
             $accounts = @($items | Where-Object { $_.Current.ClassName -match '\bnav-figure\b' })
             $name = ''
@@ -111,7 +126,7 @@ try {
             }
             if ($prompt) {
                 $problem='boss_login'
-                if ($Mode -eq 'scheduled') {break}
+                if ($Mode -in @('scheduled','inspect','contact')) {break}
                 if (!$waiting) {Write-BossEvent @{stage='waiting'}; $waiting=$true; $prompted=$true}
                 continue
             }
@@ -127,9 +142,15 @@ try {
             }
             $waiting = $false
             $address = [uri]$doc.GetCurrentPropertyValue($value)
+            if ($Mode -in @('inspect','contact')) {
+                if ($name -cne $request.user) {Write-BossEvent @{error='boss_account'}; return}
+                try { Read-BossContact $request $doc $name }
+                catch {Write-BossEvent @{error='boss_target'}}
+                return
+            }
             if ($Mode -eq 'login' -or $path -ne '/web/geek/jobs' -or
                 ($prompted -and $address.Query -notmatch '[?&]query=[^&]+')) {
-                Write-BossEvent @{user=$name;redirected=$true}
+                Write-BossEvent @{user=$name;redirected=$true;resumed=$prompted}
                 return
             }
             $cards = @($items | Where-Object { $_.Current.ClassName -match '\bjob-card-(box|wrapper)\b' })

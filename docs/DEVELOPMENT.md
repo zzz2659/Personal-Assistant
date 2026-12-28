@@ -6,6 +6,8 @@
 
 在已部署的 Windows 工作区根目录运行以下只读检查。先区分本轮变更、用户未提交工作和历史记录。首次从公开仓库安装按其 README 准备环境。开发脚本使用项目 Python，Edge 流程使用另装 Playwright 的 Python。
 
+BOSS 专用窗口需要 Windows PowerShell、Microsoft Edge 和项目环境中的 pywin32、psutil。公开安装脚本单独维护，安装或修复后运行 `.\engine\Scripts\python.exe -I -B -c "import win32api, win32gui, win32process, psutil"`。如果缺少依赖，可用已安装的 uv 执行 `uv pip install --python .\engine\Scripts\python.exe --only-binary :all: pywin32==311 psutil==7.2.2`，再复查导入。
+
 ```powershell
 git status -sb
 git log -5 --oneline
@@ -39,8 +41,8 @@ git diff --cached --stat
 | 后端、路由、权限、持久化及兼容性 | `.\engine\Scripts\python.exe -B -X utf8 scripts/test_p0.py` |
 | 聊天与模型界面 | `python -B -X utf8 tests/web_smoke.py` |
 | 求职页面与模拟表单 | `python -B -X utf8 tests/career_smoke.py` |
-| BOSS 专用浏览器会话 | `.\engine\Scripts\python.exe -I -B -X utf8 tests/boss_session_smoke.py`。临时 Edge 资料，拦截页面请求，检查验证后跨窗口复用与工作窗口释放 |
-| BOSS 登录续筛、每日配额、发送确认与模拟网页 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_boss`。测试拦截全部网页请求，使用虚构账号与岗位 |
+| BOSS 专用浏览器会话 | `.\engine\Scripts\python.exe -I -B -X utf8 tests/boss_session_smoke.py`。使用 pywin32、psutil、临时 Edge 资料及本机模拟站点，检查登录恢复、跨窗口复用、服务重连、模拟沟通和连续验证停止。真实官网需另行只读验收 |
+| BOSS 登录续筛、每日配额、30 天去重与发送确认 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_boss`。使用模拟适配器、虚构账号与岗位 |
 | 离线语音、虚拟麦克风、语义检索及报告 | `python -B -X utf8 tests/voice_smoke.py` |
 | 文档脚本及临时仓库钩子 | `python -B -X utf8 skills/project-doc-sync/scripts/test_project_docs.py` |
 

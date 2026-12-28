@@ -5,10 +5,17 @@ from datetime import datetime
 from time import monotonic
 from uuid import uuid4
 
-from assistant.adapters.boss import BossEdge, CHAT
+from assistant.adapters.boss import BossEdge
 from assistant.adapters.storage.career_tools import Accounts, Board, Records
 from assistant.contracts.ports import Failure, string
-from assistant.domains.career.boss import DEFAULT, shortlist, preferences
+from assistant.domains.career.boss import (
+    DEFAULT,
+    shortlist,
+    preferences,
+    recent,
+    observed,
+    visible_rows,
+)
 from assistant.domains.career.portals import PORTALS, same_portal
 
 SITE = "BOSS 直聘"
@@ -86,8 +93,8 @@ class Boss:
             seen=state["seen"] if date == state["day"] else 0,
             rows=[
                 dict(r, draft=greeting) if greeting and r["status"] == "new" else r
-                for r in state["rows"]
-                if r["status"] != "ignored" and (r["day"] == date or r["status"] != "new")
+                for r in visible_rows(state, date)
+                if r["status"] != "ignored"
             ]
         )
 
@@ -127,13 +134,22 @@ class Boss:
             if state["day"] != day:
                 state["rows"] = [r for r in state["rows"] if r["status"] != "new"]
                 state["shown"] = 0
+            state["observed"] = observed(cards, state.get("observed", []), day)
+            state["rows"] = visible_rows(state, day)
             ranked = shortlist(
                 cards,
                 dict(state["settings"], facts=self.facts(state)),
-                state["rows"],
+                [*state["rows"], *state["observed"]],
                 self.board.read(),
+                today=day,
             )
             room = max(0, state["settings"]["limit"] - state["shown"])
+            # Keep old records without routing a new action to an expired row with the same ID.
+            renewed = {r["id"] for r in ranked[:room]}
+            if renewed:
+                archived = [r for r in state["rows"] if r["id"] in renewed]
+                state.setdefault("archive", []).extend(archived)
+                state["rows"] = [r for r in state["rows"] if r["id"] not in renewed]
             for row in ranked[:room]:
                 state["rows"].append(dict(row, status="new", day=day, incoming="", resume=False))
                 state["shown"] += 1
@@ -150,7 +166,12 @@ class Boss:
             self.save(state)
         except Exception as exc:
             state["issue"] = exc.code if isinstance(exc, Failure) else "boss_page"
-            if state["issue"] in ("boss_login", "boss_account", "boss_cancelled"):
+            if state["issue"] in (
+                "boss_login",
+                "boss_account",
+                "boss_cancelled",
+                "boss_verification",
+            ):
                 state["verified"] = ""
             self.save(state)
             raise Failure(state["issue"]) from None
@@ -196,9 +217,8 @@ class Boss:
         async with self.lock:
             await self.edge.shutdown()
 
-    @staticmethod
-    def find(state, uid):
-        for row in state["rows"]:
+    def find(self, state, uid):
+        for row in visible_rows(state, self.clock()[:10]):
             if row["id"] == uid and row["status"] != "ignored":
                 return row
         raise Failure("conflict")
@@ -217,7 +237,7 @@ class Boss:
         kind = body.get("kind")
         if not isinstance(items, list) or not 1 <= len(items) <= (50 if kind == "hello" else 1):
             raise Failure("invalid")
-        selected, ids, people, skipped, ready = [], set(), set(), [], []
+        selected, ids, people, skipped, ready, known = [], set(), set(), [], [], []
         for item in items:
             if not isinstance(item, dict):
                 raise Failure("invalid")
@@ -244,7 +264,7 @@ class Boss:
             people.update(
                 (x["company"], x["recruiter"])
                 for x in state["rows"]
-                if x["status"] in ("sent", "reply", "unknown")
+                if x["status"] in ("sent", "reply", "unknown") and recent(x, self.clock()[:10])
             )
         for index, (r, text) in enumerate(ready, 1):
             if self.cancel or self.account() != a:
@@ -256,6 +276,17 @@ class Boss:
                     try:
                         name, _ = await self.edge.inspect(a, r, state["user"])
                     except Failure as exc:
+                        if exc.code == "boss_contacted":
+                            known.append(dict(r, detail="继续沟通"))
+                            skipped.append(
+                                dict(
+                                    id=r["id"],
+                                    title=r["title"],
+                                    company=r["company"],
+                                    reason="官网显示已沟通",
+                                )
+                            )
+                            continue
                         if exc.code != "boss_target":
                             raise
                 if not name or (r["company"], name) in people:
@@ -282,12 +313,21 @@ class Boss:
             )
         if self.cancel or self.account() != a:
             raise Failure("conflict")
+        if known:
+            state["observed"] = observed(known, state.get("observed", []), self.clock()[:10])
+            state["rows"] = visible_rows(state, self.clock()[:10])
+            self.save(state)
         token = uuid4().hex if selected else ""
         if selected:
             self.ticket = (token, monotonic() + 300, a, state["revision"], kind, selected)
         return dict(
             result=dict(
-                ticket=token, items=selected, skipped=skipped, user=state["user"], kind=kind
+                ticket=token,
+                items=selected,
+                skipped=skipped,
+                user=state["user"],
+                kind=kind,
+                revision=state["revision"],
             )
         )
 
@@ -304,7 +344,6 @@ class Boss:
         kind, items = ticket[4:]
         self.cancel = False
         try:
-            page = await self.edge.open(a, CHAT)
             for item in items:
                 if self.cancel:
                     break
@@ -313,21 +352,25 @@ class Boss:
                 row = self.find(state, item["id"])
                 if kind == "hello":
                     row["recruiter"] = item["recruiter"]
+                    row["attempted_on"] = self.clock()[:10]
                 # Reserve on disk before any contact. A crash must not cause a replay.
                 row.update(
                     previous=row["status"], status="unknown", pending=kind, message=item["text"]
                 )
                 self.save(state)
-                await self.edge.deliver(page, row, state["user"], kind, item["text"])
+                await self.edge.deliver(a, row, state["user"], kind, item["text"])
                 self.finish(row, True)
                 self.save(state)
         finally:
             await self.edge.close()
 
-    @staticmethod
-    def finish(row, success):
+    def finish(self, row, success):
         kind = row.pop("pending")
         row["status"] = row.pop("previous")
+        if kind == "hello":
+            when = row.pop("attempted_on", self.clock()[:10])
+            if success:
+                row["contacted_on"] = when
         if success:
             if kind == "resume":
                 row["resume"] = True
@@ -337,19 +380,15 @@ class Boss:
 
     async def refresh(self, a, state):
         try:
-            page = await self.edge.open(a, CHAT)
             for row in state["rows"]:
                 if row["status"] not in ("sent", "reply"):
                     continue
                 if self.account() != a:
                     raise Failure("conflict")
-                chat = await self.edge.conversation(page, row, state["user"], False)
-                text = await self.edge.latest(chat)
+                text = await self.edge.latest(a, row, state["user"])
                 if text != row["incoming"]:
                     row.update(incoming=text, status="reply" if text else "sent")
                     self.save(state)
-                if chat != page:
-                    await chat.close()
         finally:
             await self.edge.close()
 
@@ -408,6 +447,7 @@ class Boss:
             except Failure as exc:
                 if op in ("preview", "send", "refresh") and exc.code in (
                     "boss_login",
+                    "boss_verification",
                     "boss_account",
                 ):
                     state.update(verified="", issue=exc.code)
