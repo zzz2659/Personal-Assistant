@@ -17,6 +17,7 @@ URL = PORTALS[SITE]
 
 class Boss:
     def __init__(self, folder):
+        self.library = None
         self.accounts, self.board = Accounts(folder), Board(folder)
         self.store = Records(folder, "career-boss")
         self.edge = BossEdge(folder)
@@ -58,10 +59,15 @@ class Boss:
     def clock():
         return datetime.now().strftime("%Y-%m-%d %H:%M")
 
+    def facts(self, state):
+        custom = state["settings"]["facts"]
+        return custom or (self.library.summary()[:12000] if self.library else "")
+
     def view(self, a, state):
         date = self.clock()[:10]
         return dict(
             **{k: state[k] for k in ("revision", "settings", "user", "issue", "last")},
+            facts=self.facts(state),
             alias=a["alias"] if a else "",
             bound=bool(a),
             busy=self.lock.locked(),
@@ -85,7 +91,7 @@ class Boss:
             if state["day"] != day:
                 state["rows"] = [r for r in state["rows"] if r["status"] != "new"]
                 state["shown"] = 0
-            ranked = shortlist(cards, state["settings"], state["rows"], self.board.read())
+            ranked = shortlist(cards, dict(state["settings"], facts=self.facts(state)), state["rows"], self.board.read())
             room = max(0, state["settings"]["limit"] - state["shown"])
             for row in ranked[:room]:
                 state["rows"].append(dict(row, status="new", day=day, incoming="", resume=False))

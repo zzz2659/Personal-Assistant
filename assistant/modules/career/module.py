@@ -80,7 +80,9 @@ def install(actions, folder, root, chat, redact, write, policy):
         )
     )
     tools = CareerSkills(chat, redact)
-    library = ProfileLibrary(folder, applications.profile)
+    library = ProfileLibrary(folder, applications.raw_profile)
+    library.busy = lambda: applications.active is not None
+    applications.library = boss.library = library
     ai = ("skill", "text", "model")
     entry = ("op", "id", "revision", "confirmed")
     for name, permission, handler, inputs, outputs in (
@@ -88,7 +90,7 @@ def install(actions, folder, root, chat, redact, write, policy):
             "profile",
             "career.local",
             library.invoke,
-            (*entry, "baseline", "group", "title", "text", "source"),
+            (*entry, "baseline", "group", "title", "text", "source", "fields"),
             ("result",),
         ),
         (

@@ -26,24 +26,15 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       limit = filled('每日上限', 'limit', 2), at = filled('每日时间', 'at', 5),
       year = filled('毕业年份', 'year', 4), facts = filled('简历要点', 'facts', 12000, true);
     city.placeholder = '留空表示全国，多个城市用顿号隔开';
-    facts.placeholder = '只填写真实的项目和技能，用于本机匹配及生成打招呼草稿';
     limit.type = 'number'; limit.min = '1'; limit.max = '50'; year.type = 'number'; at.type = 'time';
     const enabled = check('每日自动筛选', p.enabled);
-    const version = el('select');
-    version.setAttribute('aria-label', '使用已存简历');
-    version.add(new Option('手动填写，或选择本机简历', ''));
-    for (const m of lib.materials.filter(x => x.kind === 'resume'))
-      version.add(new Option(m.name, m.id));
-    version.onchange = () => {
-      const m = lib.materials.find(x => x.id === Number(version.value));
-      if (m) facts.value = m.text;
-    };
+    facts.placeholder = '留空时使用最新求职档案，也可以手动填写要点用于本机匹配';
     body.replaceChildren(
       heading('筛选设置', '每天只筛选实习岗位。简历仅在本机匹配，搜索时只向 BOSS 提交岗位方向。'),
       pair(field('岗位方向 · 最多 5 个，用顿号分开', terms), field('意向城市', city)),
       pair(field('毕业年份', year), field('每日上限 · 最多 50 个', limit)),
       pair(field('本机时间', at), buttons(enabled, el('span', '每日自动筛选'))),
-      field('使用已存简历', version), field('简历要点', facts),
+      field('简历要点 · 留空时跟随求职档案', facts),
       el('p', '首次登录后点「立即筛选」核实账号。服务运行期间按时执行，当天错过会补跑一次。手动重筛也计入当天上限。'),
       buttons(action('取消', draw), action('保存筛选设置', async () => {
         if (!terms.value.trim() || !limit.checkValidity() || !at.value || !year.value)
@@ -102,7 +93,7 @@ async function bossPanel({ body, action, buttons, notice, field, input, pair, li
       const reply = input('回复 ' + r.recruiter, '核对或编辑回复', 450, true);
       const helper = ai('boss', () => [
         '请根据以下岗位与对方消息，只生成一条简洁的中文回复草稿，缺少事实不要承诺。',
-        r.title, r.incoming, data.settings.facts.slice(0, 3000),
+        r.title, r.incoming, data.facts.slice(0, 3000),
       ].join('\n'), 'AI 起草回复');
       helper.querySelector('.tool-result').append(action('带入回复', () => {
         const text = helper.querySelector('textarea').value;

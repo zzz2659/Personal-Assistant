@@ -633,6 +633,7 @@
     await operate(async () => {
       if (kind === 'profile')
         await profilePanel({
+          operate,
           body,
           notice,
           action,
@@ -640,7 +641,6 @@
           select,
           input,
           buttons,
-          pair,
           list,
           heading,
           ai,

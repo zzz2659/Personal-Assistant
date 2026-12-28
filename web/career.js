@@ -81,7 +81,7 @@ const errors = {
   query: '搜索只接受公开的公司、岗位和城市关键词，请移除私人信息与特殊符号。',
   vault: '本机加密记录无法读写，请核对当前 Windows 账号及文件权限。',
   identifier: '账号标识仅支持手机号或邮箱，也可以留空。',
-  duplicate: '已存在同一记录，请编辑原记录或补充可区分的别名、团队或职位编号。',
+  duplicate: '已存在相同记录，请直接编辑原记录。',
   search: '搜索服务暂不可用。可以打开官网，手动加入已核实的资料。',
   large: '请缩短材料。岗位最多 6000 字，简历最多 12000 字，文件最大 5 MB。',
   document: '无法提取文字。请使用未加密的文字版 PDF（最多 12 页）、DOCX、UTF-8 文本，或直接粘贴。',
@@ -183,16 +183,24 @@ function counts() {
   for (const k of ['resume', 'job'])
     $(k + 'Count').textContent = $(k).value.length + ' / ' + $(k).maxLength;
 }
-function selectVersion(kind) {
-  const v = lib.materials.find((x) => x.id === Number($(kind + 's').value));
-  $(kind).value = v?.text || '';
-  $(kind === 'job' ? 'title' : 'label').value = v?.name || '';
+function selectJob() {
+  const v = lib.materials.find((x) => x.id === Number($('jobs').value));
+  $('job').value = v?.text || '';
+  $('title').value = v?.name || '';
   counts();
 }
-for (const k of ['resume', 'job']) {
-  $(k + 's').onchange = () => selectVersion(k);
-  $(k).oninput = counts;
-}
+$('jobs').onchange = selectJob;
+$('job').oninput = $('resume').oninput = counts;
+$('useProfile').onclick = () => run(async () => {
+  const {result} = await api('profile', {op:'list'});
+  if (!result.summary) throw Error('请先在求职资料库填写经历或技能。');
+  if (result.summary.length > $('resume').maxLength) throw Error('档案超过 12000 字，请复制相关经历到本次练习。');
+  if ($('resume').value && !(await confirmView('替换本次练习的简历？', '已保存的档案和历史练习不受影响。',
+    el('p', '使用当前求职档案，不含基本信息和 PDF。'), '确认使用'))) return;
+  $('label').value = '求职档案';
+  $('resume').value = result.summary;
+  counts();
+});
 function navigation() {
   $('history').replaceChildren();
   if (!lib.sessions.length) $('history').append(el('p', '完成岗位匹配后，练习会显示在这里。'));
@@ -200,7 +208,7 @@ function navigation() {
     const b = btn('', () => openSession(s.id), current?.id === s.id ? 'active' : '');
     b.append(
       el('span', s.title),
-      el('small', '#' + s.id + ' · 简历 V' + s.resume + ' · ' + phase[s.phase]),
+      el('small', '#' + s.id + ' · ' + phase[s.phase]),
     );
     b.title = s.label + ' · ' + s.updated + ' UTC';
     $('history').append(b);
@@ -210,14 +218,11 @@ async function library() {
   lib = await api('library');
   if (!lib.models.includes(chosen))
     chosen = lib.models.includes(lib.default) ? lib.default : lib.models[0];
-  for (const k of ['job', 'resume']) {
-    const sel = $(k + 's'),
-      old = sel.value;
-    sel.replaceChildren(new Option(k === 'job' ? '新岗位' : '新简历', ''));
-    for (const m of lib.materials.filter((x) => x.kind === k))
-      sel.add(new Option('V' + m.id + ' · ' + m.name, m.id));
-    sel.value = old;
-  }
+  const sel = $('jobs'), old = sel.value;
+  sel.replaceChildren(new Option('新岗位', ''));
+  for (const m of lib.materials.filter(x => x.kind === 'job'))
+    sel.add(new Option('V' + m.id + ' · ' + m.name, m.id));
+  sel.value = old;
   navigation();
 }
 let opening = null;
@@ -232,10 +237,10 @@ function reset(copy) {
   if (copy) {
     if (copy.data.job_id)
       opening = { job_id: copy.data.job_id, text: copy.job.text, title: copy.job.name };
-    for (const k of ['job', 'resume']) {
-      $(k + 's').value = copy[k].id;
-      selectVersion(k);
-    }
+    $('jobs').value = copy.job.id;
+    selectJob();
+    $('resume').value = copy.resume.text;
+    $('label').value = copy.resume.name;
     for (const k of ['mode', 'round', 'minutes']) $(k).value = copy.data[k] === 5 ? 15 : copy.data[k];
   }
   history.replaceState(null, '', location.pathname);
@@ -255,15 +260,15 @@ $('example').onclick = () =>
       ($('job').value || $('resume').value) &&
       !(await confirmView(
         '替换当前输入？',
-        '已保存版本不受影响。',
+        '已保存的档案和练习不受影响。',
         el('p', '未保存的输入将替换成虚构示例。'),
         '使用示例',
       ))
     )
       return;
-    $('jobs').value = $('resumes').value = '';
+    $('jobs').value = '';
     $('title').value = '示例书店 · Java 后端实习生';
-    $('label').value = '后端实习版';
+    $('label').value = '练习示例';
     $('job').value =
       '熟悉 Java、MySQL 和 Redis。\n负责订单与库存服务的开发。\n每周到岗 4 天，至少实习 3 个月。\n在校生，有生产环境经验优先。';
     $('resume').value =
@@ -285,8 +290,7 @@ $('file').onchange = () =>
     });
     const { text } = await api('import', { format: file.name.split('.').pop().toLowerCase(), data });
     $('resume').value = text;
-    $('resumes').value = '';
-    if (!$('label').value) $('label').value = '导入版';
+    $('label').value = '本次导入';
     counts();
     tell('已提取简历文字，请检查顺序和隐私信息。', true);
   });
@@ -301,7 +305,7 @@ $('materials').onsubmit = (e) => {
       fields = {};
     for (const [name, text, caption] of [
       ['title', 'job', '目标岗位'],
-      ['label', 'resume', '简历版本'],
+      ['label', 'resume', '简历资料'],
     ]) {
       const a = (fields[name] = el('input')),
         b = (fields[text] = el('textarea'));
@@ -314,6 +318,7 @@ $('materials').onsubmit = (e) => {
         node.required = true;
         node.setAttribute('aria-label', '复核' + key);
       }
+      if (name === 'label') a.type = 'hidden';
       preview.append(box('', el('b', caption), a, b));
     }
     if (
@@ -463,8 +468,6 @@ async function show(s, top = true) {
             s.job.id +
             ' · ' +
             s.resume.name +
-            ' V' +
-            s.resume.id +
             ' · ' +
             d.round +
             ' · ' +
@@ -649,7 +652,8 @@ const careerReady = run(async () => {
       const picks = profile.rows
         .filter(
           (r) =>
-            refs.includes(r.id) && !r.stale && ['项目经历', '专业技能', '科研成果'].includes(r.group),
+            (refs.includes(r.id) || r.legacy?.some(id => refs.includes(id))) &&
+            !r.stale && ['项目经历', '专业技能', '科研成果'].includes(r.group),
         )
         .slice(0, 2);
       if (picks.length) {

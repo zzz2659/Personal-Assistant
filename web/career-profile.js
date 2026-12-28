@@ -8,7 +8,7 @@ function profilePicker({ action, select, list, buttons, copy, notice }, target) 
     if (!usable.length) throw Error('请先在求职资料库新增或核对资料。');
     const choice = select(
       '选择常用资料',
-      usable.map((r) => r.group + ' · ' + r.title),
+      usable.map((r) => r.group === r.title ? r.group : r.group + ' · ' + r.title),
     );
     const preview = el('p', usable[0].text);
     choice.onchange = () => {
@@ -18,6 +18,7 @@ function profilePicker({ action, select, list, buttons, copy, notice }, target) 
       target ? '加入简历要点' : '复制本条',
       async () => {
         const item = usable[choice.selectedIndex];
+        if (target && target.value.includes(item.text)) throw Error('已加入本条资料。');
         const latest = (await list('profile')).rows.find((r) => r.id === item.id);
         if (!latest || latest.stale || latest.revision !== item.revision)
           throw Error('资料已更新，请重新选取。');
@@ -51,7 +52,7 @@ async function profilePanel({
   select,
   input,
   buttons,
-  pair,
+  operate,
   list,
   heading,
   ai,
@@ -59,137 +60,161 @@ async function profilePanel({
   prefix,
 }) {
   let data = await list('profile');
-  const group = select('资料分类', ['全部分类', ...data.groups]);
-  const search = input('搜索资料', '搜索岗位、项目、技能…', 90);
-  const max = input('字数上限', '不限字数', 4);
-  max.type = 'number';
-  max.min = '1';
-  max.max = '4000';
-  const count = el('small'),
-    cards = box('profile-cards');
-  function render() {
-    const term = search.value.trim().toLowerCase();
-    const matched = data.rows.filter(
-      (r) =>
-        (!group.selectedIndex || r.group === group.value) &&
-        (!max.value || Array.from(r.text).length <= Number(max.value)) &&
-        [r.title, r.group, r.text].join(' ').toLowerCase().includes(term),
-    );
-    count.textContent = '显示 ' + matched.length + ' / ' + data.rows.length + ' 条';
-    cards.replaceChildren();
-    if (!matched.length)
-      cards.append(
-        heading(
-          data.rows.length ? '没有匹配项' : '还没有资料',
-          data.rows.length
-            ? '请调整分类、关键词或字数上限。'
-            : '点击「新增资料」，或使用 $career-profile 按简历和项目资料整理。',
-        ),
-      );
-    for (const r of matched) {
-      const num = Array.from(r.text).length;
-      const note = el('details');
-      note.append(el('summary', '资料依据'), el('p', r.source + ' · ' + r.updated + ' 更新'));
-      const tools = buttons(
-        action('编辑', () => editor(r)),
-        action('移除', async () => {
-          if (
-            await confirmView(
-              '移除此条资料？',
-              '不影响投递简历、账号和其他条目。',
-              el('p', r.title),
-              '确认移除',
-            )
-          ) {
-            data = await list('profile', { op: 'remove', ...prefix(r), confirmed: true });
-            render();
-            notice('已移除。', true);
-          }
-        }),
-      );
-      if (!r.stale && r.group !== '待补充') {
-        tools.prepend(
-          action(
-            '复制正文',
-            async () => {
-              const latest = (await list('profile')).rows.find((v) => v.id === r.id);
-              if (!latest || latest.stale || latest.revision !== r.revision)
-                throw Error('资料已变化，请重新打开资料库。');
-              await copy(r.text);
-            },
-            'primary',
-          ),
-          action('按岗位改写', () => rewrite(r)),
-        );
-      }
-      const card = box(
-        'apply-card profile-card',
-        box('row', el('small', r.group), el('small', num + ' 字')),
-        el('h3', r.title),
-      );
-      if (r.stale) card.append(el('b', '投递简历有变更，请核对正文和依据后重新保存。', 'profile-warn'));
-      card.append(el('p', r.text), note, tools);
-      cards.append(card);
+  const file = el('input');
+  file.type = 'file';
+  file.hidden = true;
+  file.id = 'profileImport';
+  file.accept = '.pdf,.docx,.txt,.md';
+  file.onchange = () => operate(async () => {
+    const f = file.files[0];
+    file.value = '';
+    if (!f) return;
+    if (f.size > 5242880) throw Error(errors.large);
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(Error(errors.document));
+      reader.readAsDataURL(f);
+    });
+    const preview = await api('resume', { filename: f.name, data: encoded, preview: true });
+    reviewImport(f.name, preview);
+  });
+  function reviewImport(name, {ticket, options, pdf}) {
+    const checks = [];
+    body.replaceChildren(heading('核对导入内容', name + ' · 仅保存勾选项。请对照原件核实，未识别的内容可手动补充。'));
+    const choice = (title, description) => {
+      const node = el('input');
+      node.type = 'checkbox';
+      const label = el('label', '', 'dossier-choice');
+      label.append(node, box('', el('b', title), el('p', description)));
+      body.append(label);
+      return node;
+    };
+    const attach = pdf && choice('设为当前投递 PDF', data.attachment ? '将替换 ' + data.attachment : name);
+    for (const option of options) {
+      const title = option.group + (option.id ? ' · 更新' : ' · 新增');
+      const changes = Object.entries(option.changes).map(([k, v]) =>
+        k + '　' + (option.before[k] ? option.before[k] + ' → ' : '') + v);
+      if (option.id && !data.singles.includes(option.group))
+        changes.unshift(option.fields[data.schema[option.group][0]]);
+      checks.push(choice(title, changes.join('\n')));
     }
-  }
-  function show() {
-    body.replaceChildren(
-      box(
-        'row',
-        heading('常用求职资料', '保存在本机。复制只包含正文，字数包含标点、空格与换行。'),
-        action('＋ 新增资料', () => editor(), 'solid'),
-      ),
-      box('profile-search', group, search, max),
-      count,
-      cards,
-    );
-    render();
+    if (!checks.length) body.append(el('p', '没有识别到可新增或更新的字段。'));
+    const actions = buttons(action('取消导入', async () => {
+      await api('resume', {ticket, cancel: true}).finally(show);
+    }));
+    if (pdf || checks.length) actions.append(action('确认保存所选内容', async () => {
+      const selected = checks.flatMap((c, i) => c.checked ? [i] : []);
+      if (!attach?.checked && !selected.length) throw Error('请先勾选要保存的内容。');
+      await api('resume', {ticket, confirmed: true, selected, attach: !!attach?.checked});
+      data = await list('profile');
+      show();
+      notice('已更新求职档案。', true);
+    }, 'solid'));
+    body.append(actions);
     window.scrollTo(0, 0);
   }
-  function editor(r) {
-    const category = select('所属分类', data.groups),
-      name = input('资料标题', '例如 后端实习 · 精简版', 80),
-      content = input('资料正文', '填入可复用的文字', 4000, true),
-      source = input('资料依据', '例如 本人确认、简历或项目文档', 220);
-    category.value = r?.group || (group.selectedIndex ? group.value : data.groups[0]);
-    name.value = r?.title || '';
-    content.value = r?.text || '';
-    source.value = r?.source || '本人填写';
-    content.rows = 8;
-    const size = el('small');
-    content.oninput = () => (size.textContent = Array.from(content.value.trim()).length + ' 字');
-    content.oninput();
+
+  function details(row) {
+    const panel = box('dossier-fields');
+    for (const key of data.schema[row.group]) {
+      if (!row.fields[key]) continue;
+      const long = data.long.includes(key);
+      const cell = box(long ? 'wide' : '');
+      if (key !== row.group) cell.append(el('small', key));
+      cell.append(el('p', row.fields[key]));
+      panel.append(cell);
+    }
+    const actions = buttons(action('复制内容', () => copy(row.text), 'ghost'));
+    if (row.group !== '基本信息') actions.append(action('按岗位改写', () => rewrite(row), 'ghost'));
+    actions.append(action('移除', async () => {
+      if (!(await confirmView('移除这条资料？', '会同步更新求职档案，PDF 原件和历史练习保持不变。',
+        el('p', row.title), '确认移除'))) return;
+      data = await list('profile', {op: 'remove', baseline: data.baseline, ...prefix(row), confirmed: true});
+      show();
+      notice('已从当前档案移除。', true);
+    }, 'ghost'));
+    return box('dossier-details', panel, actions);
+  }
+
+  function show() {
     body.replaceChildren(
-      heading(r ? '编辑资料' : '新增资料', '请核实内容及来源。不要保存密码、证件号、验证码或患者资料。'),
-      pair(field('分类', category), field('标题', name)),
-      field('正文', content),
-      size,
-      field('依据', source),
-      buttons(
-        action('返回资料库', show),
-        action(
-          '保存资料',
-          async () => {
-            if (!name.value.trim() || !content.value.trim() || !source.value.trim())
-              throw Error('请填写标题、正文和依据。');
-            data = await list('profile', {
-              op: 'save',
-              ...prefix(r),
-              baseline: data.baseline,
-              group: category.value,
-              title: name.value,
-              text: content.value,
-              source: source.value,
-            });
-            search.value = '';
-            max.value = '';
-            group.value = category.value;
-            show();
-            notice('已保存到本机。', true);
-          },
-          'solid',
-        ),
-      ),
+      box('dossier-head', heading('我的求职档案', '每段经历填写一次，投递、岗位筛选和模拟面试共用。'),
+        action('从简历导入', () => file.click(), 'solid')),
+      file,
+      box('dossier-pdf', el('b', '投递附件'), el('span', data.attachment || '尚未设置 PDF'),
+        el('small', '可导入 PDF、DOCX、TXT 或 MD，最大 5 MB。修改字段不会改写附件。')),
+    );
+    for (const group of data.groups) {
+      const rows = data.rows.filter(r => r.group === group);
+      const single = data.singles.includes(group);
+      const first = single && rows[0];
+      const label = first ? '编辑' : single ? '填写' : '＋ 添加';
+      const edit = action(label, () => editor(group, first), 'ghost');
+      edit.setAttribute('aria-label', label + group);
+      const section = box('dossier-section', box('dossier-head', el('h3', group), edit));
+      for (const row of rows) {
+        if (row.stale) section.append(el('small', '附件已变化，请核对并保存。'));
+        if (single) {
+          section.append(details(row));
+          continue;
+        }
+        const item = el('details', '', 'dossier-item');
+        const summary = el('summary', row.title);
+        const f = row.fields;
+        const period = [f.入学时间 || f.开始时间, f.毕业时间 || f.结束时间].filter(Boolean).join(' – ');
+        summary.append(el('small', [f.专业 || f.项目角色, period].filter(Boolean).join(' · ')));
+        const content = details(row);
+        content.lastChild.prepend(action('编辑', () => editor(group, row), 'primary'));
+        item.append(summary, content);
+        section.append(item);
+      }
+      body.append(section);
+    }
+    if (data.review.length) {
+      const archive = el('details', '', 'dossier-archive');
+      archive.append(el('summary', '待核对的旧资料 · ' + data.review.length),
+        el('p', '这些内容不参与匹配。可复制到对应经历，核对后收起，旧文件仍保留。'));
+      for (const row of data.review) {
+        const item = el('details');
+        item.append(el('summary', row.group + ' · ' + row.title), el('p', row.text),
+          buttons(action('复制旧资料', () => copy(row.text)), action('标为已核对', async () => {
+            data = await list('profile', {op:'archive', ...prefix(row), baseline:data.baseline, confirmed:true});
+            item.remove();
+            archive.firstChild.textContent = '待核对的旧资料 · ' + data.review.length;
+            if (!data.review.length) archive.remove();
+          })));
+        archive.append(item);
+      }
+      body.append(archive);
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function editor(group, row) {
+    const grid = box('tool-pair'), controls = {};
+    const hints = {毕业时间: 'YYYY-MM', 每周出勤天数: '1 到 7', 实习月数: '1 到 99'};
+    const required = data.singles.includes(group) ? '' : data.schema[group][0];
+    for (const key of data.schema[group]) {
+      const long = data.long.includes(key);
+      const control = input(key, hints[key] || (required === key ? '必填' : '选填'), long ? 4000 : 80, long);
+      control.value = row?.fields[key] || '';
+      controls[key] = control;
+      const label = field(key, control);
+      if (long) label.classList.add('wide');
+      grid.append(label);
+    }
+    body.replaceChildren(
+      heading((row ? '编辑' : '填写') + group, '只填写已核实的信息，保存在本机。'),
+      grid,
+      buttons(action('返回资料库', show), action('保存资料', async () => {
+        const fields = Object.fromEntries(Object.entries(controls).map(([k, n]) => [k, n.value.trim()]));
+        if (required && !fields[required]) throw Error('请填写' + required + '。');
+        if (!Object.values(fields).some(Boolean)) throw Error('请至少填写一项。');
+        data = await list('profile', {op:'save', ...prefix(row), baseline:data.baseline, group, fields});
+        show();
+        notice(group + '已保存。', true);
+      }, 'solid')),
     );
     window.scrollTo(0, 0);
   }
@@ -197,21 +222,26 @@ async function profilePanel({
     const text = input('选中资料', '核对后再发送', 4000, true),
       needs = input('岗位和改写要求', '填写岗位要求、用途与字数上限', 4000, true);
     text.value = r.text;
-    if (max.value) needs.value = '不超过 ' + max.value + ' 字。';
+    const max = input('字数上限', '选填', 4);
+    max.type = 'number';
+    max.min = '1';
+    max.max = '4000';
     body.replaceChildren(
       heading('按岗位改写', '仅使用本条可编辑正文与下方要求。发送前可预览，结果不会覆盖原文。'),
       field('原文', text),
+      field('字数上限', max),
       field('岗位与要求', needs),
       action('返回资料库', show),
       ai(
         'profile',
         () => {
-          if (!text.value.trim() || !needs.value.trim()) throw Error('请填写原文、岗位和改写要求。');
+          if (!max.checkValidity() || text.value.length > 4000) throw Error('请检查字数上限，原文最多 4000 字。');
+          if (!text.value.trim() || !(needs.value.trim() || max.value)) throw Error('请填写原文、岗位和改写要求。');
           return (
             '请根据下列事实改写，保留分工和数据口径，按要求控制字数。只给可粘贴的成稿。\n已核实材料\n' +
             text.value.trim() +
             '\n岗位和要求\n' +
-            needs.value.trim()
+            (max.value ? '不超过 ' + max.value + ' 字。' : '') + needs.value.trim()
           );
         },
         '预览改写请求',
@@ -219,9 +249,5 @@ async function profilePanel({
     );
     window.scrollTo(0, 0);
   }
-  search.oninput = max.oninput = group.onchange = () => {
-    render();
-    window.scrollTo(0, 0);
-  };
   show();
 }

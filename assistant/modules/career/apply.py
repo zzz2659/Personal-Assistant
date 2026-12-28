@@ -13,6 +13,7 @@ from assistant.domains.career.applications import (
     match_job,
     parse_resume,
 )
+from assistant.domains.career.dossier import candidates
 from assistant.contracts.ports import Failure, string
 from assistant.domains.career.portals import VERIFIED, same_portal
 
@@ -27,10 +28,79 @@ class Applications:
         self.lock = asyncio.Lock()
         self.search_lock = asyncio.Lock()
 
+        self.library = None
+        self.pending_import = None
+
     def profile(self):
+        return self.library.application() if self.library else self.raw_profile()
+
+    def raw_profile(self):
         return next(iter(self.resume.read()), {})
 
+    async def review_import(self, data):
+        if not self.library or self.active or self.lock.locked():
+            raise Failure("busy")
+        async with self.lock:
+            if set(data) == {"preview", "filename", "data"} and data["preview"] is True:
+                self.pending_import = None
+                name = string(data["filename"], 110)
+                if not re.fullmatch(r"[\w ()（）.-]+\.(pdf|txt|md|docx)", name, re.I):
+                    raise Failure("document")
+                fmt = name.rsplit(".", 1)[1].lower()
+                result = await asyncio.to_thread(
+                    self.services.parse, dict(format=fmt, data=data["data"])
+                )
+                state = self.library.load()
+                options = candidates(result["text"], state["rows"])
+                ticket = uuid4().hex
+                pdf = (
+                    dict(filename=name, data=data["data"], revision=uuid4().hex)
+                    if fmt == "pdf"
+                    else None
+                )
+                self.pending_import = (ticket, self.library.baseline(state), options, pdf)
+                asyncio.get_running_loop().call_later(600, self.expire_import, ticket)
+                return dict(ticket=ticket, options=options, pdf=bool(pdf))
+            pending = self.pending_import
+            if not pending or data.get("ticket") != pending[0]:
+                raise Failure("expired")
+            if set(data) == {"ticket", "cancel"} and data["cancel"] is True:
+                self.pending_import = None
+                return dict(ok=True)
+            if (
+                set(data) != {"ticket", "confirmed", "selected", "attach"}
+                or data["confirmed"] is not True
+            ):
+                raise Failure("forbidden")
+            _, baseline, options, pdf = pending
+            state = self.library.load()
+            if baseline != self.library.baseline(state):
+                raise Failure("conflict")
+            picks = data["selected"]
+            if (
+                type(data["attach"]) is not bool
+                or (data["attach"] and not pdf)
+                or not isinstance(picks, list)
+                or not (picks or data["attach"])
+                or any(type(i) is not int or not 0 <= i < len(options) for i in picks)
+                or len(picks) != len(set(picks))
+            ):
+                raise Failure("invalid")
+            chosen = [options[i] for i in picks]
+            ids = [i["id"] for i in chosen if i["id"]]
+            if len(ids) != len(set(ids)):
+                raise Failure("duplicate")
+            self.library.import_rows(state, chosen, pdf if data["attach"] else None)
+            self.pending_import = None
+            return dict(ok=True)
+
+    def expire_import(self, ticket):
+        if self.pending_import and self.pending_import[0] == ticket:
+            self.pending_import = None
+
     async def upload(self, data):
+        if isinstance(data, dict) and ("preview" in data or "ticket" in data):
+            return await self.review_import(data)
         if (
             not isinstance(data, dict)
             or set(data) != {"filename", "data", "confirmed"}
@@ -46,6 +116,13 @@ class Applications:
             pdf = dict(format="pdf", data=data["data"])
             result = await asyncio.to_thread(self.services.parse, pdf)
             fields, skills = parse_resume(result["text"])
+            if self.library:
+                state = self.library.load()
+                options = candidates(result["text"], state["rows"]) if not state["rows"] else []
+                self.library.import_rows(
+                    state, options, dict(filename=filename, data=data["data"], revision=uuid4().hex)
+                )
+                return {"ok": True}
             self.resume.write(
                 [
                     dict(
@@ -86,7 +163,9 @@ class Applications:
             if a["site"] in SITES
         ]
         return dict(
-            profile={k: v for k, v in profile.items() if k != "data"},
+            profile={
+                k: profile[k] for k in ("filename", "fields", "skills", "revision") if k in profile
+            },
             rows=rows,
             accounts=accounts,
             topics=TOPICS,
@@ -158,8 +237,11 @@ class Applications:
             ):
                 if fields[key] and not re.fullmatch(pattern, fields[key]):
                     raise Failure("invalid")
-            profile.update(fields=fields, revision=uuid4().hex)
-            self.resume.write([profile])
+            if self.library:
+                self.library.update_form(fields)
+            else:
+                profile.update(fields=fields, revision=uuid4().hex)
+                self.resume.write([profile])
             return self.display()
         url = b.get("url")
         site = job_site(url)
@@ -171,6 +253,8 @@ class Applications:
         if op == "start":
             if self.active or self.search_lock.locked():
                 raise Failure("busy")
+            if not profile.get("data") or not profile.get("filename"):
+                raise Failure("incomplete")
             if not all(profile["fields"][k] for k in ("姓名", "手机", "邮箱", "毕业时间")):
                 raise Failure("incomplete")
             accounts = self.accounts.read()

@@ -70,7 +70,7 @@ class Actions(unittest.IsolatedAsyncioTestCase):
             )
         profile = (await api("list"))["result"]["profile"]
         self.assertNotIn("data", profile)
-        self.assertNotIn("示范大学".encode(), (self.folder / "career-apply-resume.dpapi").read_bytes())
+        self.assertNotIn("示范大学".encode(), (self.folder / "career-dossier.dpapi").read_bytes())
         await api("save", 409, fields=profile["fields"], revision="old")
         await api("search", 400, url="https://example.org/fake")
         with patch(

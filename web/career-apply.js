@@ -110,47 +110,14 @@ async function applicationPanel({
       else summary.append(el('b', current.state + ' · 请在官网查看投递记录。'));
       return;
     }
-    const file = el('input');
-    file.type = 'file';
-    file.accept = '.pdf';
-    file.setAttribute('aria-label', '投递用 PDF');
-    file.onchange = () => operate(async () => {
-      const f = file.files[0];
-      if (!f) return;
-      try {
-        if (f.size > 5 * 1024 * 1024) throw Error(errors.large);
-        if (
-          !(await confirmView(
-            '导入投递简历',
-            '完整 PDF 与解析字段将加密保存在本机，替换原投递简历。不会发给模型或招聘网站。',
-            el('p', f.name),
-            '本机导入',
-          ))
-        )
-          return;
-        const encoded = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(',')[1]);
-          reader.onerror = () => reject(Error(errors.document));
-          reader.readAsDataURL(f);
-        });
-        await api('resume', { filename: f.name, data: encoded, confirmed: true });
-        data = await call('list');
-        edit();
-      } catch (e) {
-        notice(e.message);
-      } finally {
-        file.value = '';
-      }
-    });
     const banner = box(
       'apply-profile',
       heading(
-        profile.filename || '导入投递用 PDF',
+        profile.filename || '请在求职资料库添加投递 PDF',
         profile.fields
           ? [
               profile.fields['学历'],
-              profile.fields['毕业时间'] + ' 毕业',
+              profile.fields['毕业时间'] ? profile.fields['毕业时间'] + ' 毕业' : '毕业时间待补充',
               profile.fields['到岗时间'] || '到岗待确认',
               '每周 ' + (profile.fields['每周出勤天数'] || '—') + ' 天',
               (profile.fields['实习月数'] || '—') + ' 个月',
@@ -159,9 +126,8 @@ async function applicationPanel({
               .join(' · ')
           : '招聘网站收到资料前需要你逐岗确认。',
       ),
-      buttons(action(profile.filename ? '更换简历' : '选择 PDF', () => file.click())),
+      buttons(action('管理求职档案', () => { location.hash = 'profile'; })),
     );
-    if (profile.filename) banner.lastChild.prepend(action('核对简历', edit));
     body.append(banner, snippets());
     const mode = select('岗位方向', ['综合推荐', ...data.topics]);
     const manual = input('官网岗位链接', '可选，粘贴这三家公司的官方职位详情链接', 360);
@@ -264,37 +230,6 @@ async function applicationPanel({
         );
     }
     switchTo(rows.some((r) => bucket(r) === '可准备') || !rows.length ? '可准备' : bucket(rows[0]));
-  }
-  function edit() {
-    const p = data.profile;
-    const controls = {};
-    const grid = box('tool-pair');
-    for (const [k, v] of Object.entries(p.fields)) {
-      const n = input(k, k === '毕业时间' ? 'YYYY-MM' : '请核对', 80);
-      n.value = v;
-      controls[k] = n;
-      grid.append(field(k, n));
-    }
-    body.replaceChildren(
-      heading('核对投递资料', '仅保存在本机。修改这里的字段不会修改 PDF 附件，请对照原件确认内容一致。'),
-      el('b', p.filename),
-      grid,
-      buttons(
-        action('返回岗位', () => show()),
-        action(
-          '保存投递资料',
-          async () => {
-            const fields = Object.fromEntries(
-              Object.entries(controls).map(([k, n]) => [k, n.value.trim()]),
-            );
-            show(await call('save', { fields, revision: p.revision }));
-            notice('已保存到本机，未发送给任何网站。', true);
-          },
-          'solid',
-        ),
-      ),
-    );
-    window.scrollTo(0, 0);
   }
   show(data);
 }

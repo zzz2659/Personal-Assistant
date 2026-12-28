@@ -40,7 +40,7 @@ class CareerWorkflow:
                     and re.search(ALIASES[term], r["title"] + " " + r["description"], re.I)
                 ]
                 rows = [r for r in candidates if not r["issues"]]
-                if not result["profile"]:
+                if not result["profile"].get("filename"):
                     warnings.append("未设置投递简历，请导入 PDF 并核实出勤条件")
                 if len(candidates) > len(rows):
                     warnings.append(f"{len(candidates)-len(rows)} 个岗位需核对条件或刷新，请查看「需核对」")
