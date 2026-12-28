@@ -171,23 +171,6 @@ async function profilePanel({
       }
       body.append(section);
     }
-    if (data.review.length) {
-      const archive = el('details', '', 'dossier-archive');
-      archive.append(el('summary', '待核对的旧资料 · ' + data.review.length),
-        el('p', '这些内容不参与匹配。可复制到对应经历，核对后收起，旧文件仍保留。'));
-      for (const row of data.review) {
-        const item = el('details');
-        item.append(el('summary', row.group + ' · ' + row.title), el('p', row.text),
-          buttons(action('复制旧资料', () => copy(row.text)), action('标为已核对', async () => {
-            data = await list('profile', {op:'archive', ...prefix(row), baseline:data.baseline, confirmed:true});
-            item.remove();
-            archive.firstChild.textContent = '待核对的旧资料 · ' + data.review.length;
-            if (!data.review.length) archive.remove();
-          })));
-        archive.append(item);
-      }
-      body.append(archive);
-    }
     window.scrollTo(0, 0);
   }
 

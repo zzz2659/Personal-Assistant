@@ -158,6 +158,9 @@ def check(folder, url):
         assert page.input_value("#title") == "未保存练习"
         page.fill("#title", "")
         click("求职资料库")
+        page.get_by_role("heading", name="自我评价").wait_for()
+        assert not page.locator(".dossier-archive").count()
+        assert page.locator("#toolBody > :last-child h3").inner_text() == "自我评价"
         click("填写专业技能")
         page.get_by_label("专业技能", exact=True).fill("虚构的项目开发经历")
         click("保存资料")

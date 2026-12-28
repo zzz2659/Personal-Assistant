@@ -169,7 +169,7 @@ class ProfileLibrary(Records):
             long=LONG,
             baseline=self.baseline(state),
             attachment=pdf.get("filename", ""),
-            review=state["review"],
+            review=[],  # Older open tabs still check review.length.
             summary=self.summary(state),
         )
 
@@ -178,11 +178,11 @@ class ProfileLibrary(Records):
         op, uid = body.get("op"), body.get("id")
         if op == "list":
             return {"result": self.display(state)}
-        if op not in ("save", "remove", "archive"):
+        if op not in ("save", "remove"):
             raise Failure("invalid")
         if (op != "remove" or "baseline" in body) and body.get("baseline") != self.baseline(state):
             raise Failure("conflict")
-        rows = state["review"] if op == "archive" else state["rows"]
+        rows = state["rows"]
         if uid or op != "save":
             old = next(
                 (r for r in rows if r["id"] == uid and r["revision"] == body.get("revision")), None

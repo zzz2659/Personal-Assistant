@@ -894,13 +894,13 @@ select {
 }
 .dossier-item[open] { padding-bottom: 12px; }
 .dossier-item[open] summary { border-bottom: 1px solid var(--border); }
-.dossier-section summary, .dossier-archive summary {
+.dossier-section summary {
   cursor: pointer;
   padding: 12px 0;
   overflow-wrap: anywhere;
 }
 .dossier-section summary small { display: inline; margin-left: 12px; }
-.dossier-section summary:hover, .dossier-archive summary:hover { color: var(--accent); }
+.dossier-section summary:hover { color: var(--accent); }
 .dossier-fields { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
 .dossier-details { padding-top: 12px; }
 .dossier-details .tool-buttons { justify-content: flex-end; gap: 8px; font-size: 13px; }
@@ -916,7 +916,7 @@ select {
   cursor: pointer;
 }
 #toolBody .dossier-choice input { width: auto; accent-color: var(--accent); }
-.dossier-fields p, .dossier-choice p, .dossier-archive p, .profile-picker p {
+.dossier-fields p, .dossier-choice p, .profile-picker p {
   margin: 4px 0 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
