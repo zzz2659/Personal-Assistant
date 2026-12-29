@@ -5,7 +5,6 @@
     status = $('toolStatus');
   const titles = {
     profile: '求职资料库',
-    apply: '实习投递',
     accounts: '账号与登录',
     boss: 'BOSS 求职助手',
   };
@@ -542,22 +541,6 @@
           copy,
           prefix,
         });
-      else if (kind === 'apply')
-        await applicationPanel({
-          operate,
-          snippets: () => profilePicker({ action, select, list, buttons, copy, notice }),
-          body,
-          notice,
-          action,
-          link,
-          input,
-          field,
-          select,
-          pair,
-          buttons,
-          heading,
-          list,
-        });
       else if (kind === 'boss') await bossPanel({
         body, action, buttons, notice, field, input, pair, list, ai, heading, useJob, manualBoss,
         login: loginBoss, bossTask,
@@ -586,8 +569,7 @@
   }, true);
   function fromHash() {
     const initial = location.hash.slice(1);
-    if (initial === 'research') returnToPractice();
-    else if (initial === 'internships') open('apply');
+    if (['research', 'internships', 'apply'].includes(initial)) returnToPractice();
     else if (initial === 'companies') open('boss');
     else if (Object.hasOwn(titles, initial)) open(initial);
   }

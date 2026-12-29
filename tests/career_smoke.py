@@ -12,18 +12,6 @@ def server(folder):
     from assistant.bootstrap import build
     from assistant.adapters.storage import career_tools
     from assistant.adapters import career_search
-    from assistant.adapters import application_services as workflow
-    from assistant.domains.career.applications import detail
-
-    async def openings(*args):
-        return [
-            detail(
-                "https://jobs.bytedance.com/campus/position/" + "1" * 19 + "/detail",
-                "登录\n后端实习生\n北京 · 实习\n职位描述\n在校生\n投递",
-            )
-        ], []
-
-    workflow.discover = openings
 
     async def empty(*args):
         return []
@@ -148,9 +136,11 @@ def check(folder, url):
         page.locator("#jobs option").first.wait_for(state="attached")
         assert not page.locator('a[href="/#tasks"]').count()
         assert page.locator('.tool-links button').all_text_contents() == [
-            "账号与登录", "求职资料库", "实习投递", "BOSS 求职助手",
+            "账号与登录", "求职资料库", "BOSS 求职助手",
         ]
-        assert not page.locator("#research, #internships").count()
+        assert not page.locator("#research, #internships, #apply").count()
+        assert not page.locator('script[src="/career-apply.js"]').count()
+        assert page.request.get(url + "/career-apply.js").status == 404
         career = sidebar_style(page)
         assert home[0][:3] == career[0][:3] and home[2][:2] == career[2][:2]
         assert home[1][-1] == career[1][-1]
@@ -167,17 +157,12 @@ def check(folder, url):
         assert page.is_visible("#side") and not page.is_visible("#practice")
         assert not page.locator("dialog[open]").count()
         page.locator("#accounts[aria-current=page]").wait_for()
-        page.goto(url + "/career#research")
-        page.wait_for_url(url + "/career")
-        assert page.is_visible("#practice") and not page.is_visible("#tools")
-        assert page.input_value("#title") == "未保存练习"
-        page.goto(url + "/career#internships")
-        page.wait_for_url(url + "/career#apply")
-        page.locator("#apply[aria-current=page]").wait_for()
-        page.get_by_role("button", name="查找实习岗位").wait_for()
-        assert not page.get_by_label("公开岗位关键词").count()
-        click("返回练习")
-        assert page.input_value("#title") == "未保存练习"
+        for retired in ("research", "internships", "apply"):
+            page.goto(url + "/career#" + retired)
+            page.wait_for_url(url + "/career")
+            assert page.is_visible("#practice") and not page.is_visible("#tools")
+            assert not page.locator(".tool-links [aria-current]").count()
+            assert page.input_value("#title") == "未保存练习"
         page.fill("#title", "")
         click("求职资料库")
         page.get_by_role("heading", name="自我评价").wait_for()
@@ -218,11 +203,6 @@ def check(folder, url):
         page.locator("main[aria-busy=true]").wait_for(state="hidden")
         assert "示例系统" in page.input_value("#resume")
         page.fill("#resume", "")
-        click("实习投递")
-        click("查找实习岗位")
-        page.get_by_text("后端实习生", exact=True).wait_for()
-        snap("apply")
-        click("返回练习")
         click("账号与登录")
         page.get_by_role("button", name="首次登录 ↗").first.wait_for()
         click("＋ 添加官网")

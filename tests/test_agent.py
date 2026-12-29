@@ -32,12 +32,10 @@ class Agent(unittest.IsolatedAsyncioTestCase):
             ("来一场语音面试", "career.interview"),
             ("帮我打招呼", "career-boss"),
             ("我的求职资料", "career-profile"),
-            ("提交申请", "career.apply"),
         ):
             self.assertEqual((await self.action("agent.plan", text=text))["skill"], skill)
-        for text in ("官网搜索", "官网检索", "官网实习岗位"):
-            link = await self.action("agent.plan", text=text)
-            self.assertEqual((link["skill"], link["path"]), ("career.apply", "/career#apply"))
+        for text in ("实习投递", "提交申请", "官网搜索", "官网检索", "官网实习岗位", "网申", "上传简历"):
+            self.assertIsNone(await self.action("agent.plan", text=text))
         for text in ("不要查找实习", "讲个笑话", "/聊天 开始模拟面试", "面试流程", "面经与面试计划"):
             self.assertIsNone(await self.action("agent.plan", text=text))
         skills = (await self.action("agent.catalog"))["skills"]

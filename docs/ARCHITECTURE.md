@@ -53,6 +53,8 @@ DeepSeek、兼容服务商与实时面试沿用各自的传输接口。模型无
 
 ## 关键路径
 
+**UI-07** [求职导航](../web/career-tools.js)只注册账号、资料库和 BOSS 三个工具。旧投递与官网岗位书签回到当前练习。[任务结果](../web/agent.js)保留按岗位编号带入练习的路径，继续复用 `career.apply` 的 `practice` 操作。窗口移除不改变加密记录或后台只读筛选。
+
 **PROFILE-01** [档案规则](../assistant/domains/career/dossier.py)定义栏目、记录标识和导入合并逻辑。[档案存储](../assistant/adapters/storage/career_profile.py)首次读取旧资料后另存加密档案，保留原文件。旧附件沿用原文件，新附件与选中字段一次写入。导入预览在内存保留十分钟，提交校验档案修订号与勾选范围。投递打开期间禁止更改档案，面试记录保留当次文本快照。BOSS 默认在本机按档案摘要匹配，手动设置的要点优先。
 
 **BOSS-01** 在 [career.boss](../assistant/modules/career/boss.py) 单独注册桌面权限。服务启动时挂载只读筛选时钟，与通用任务和模型工具隔离。[Edge 适配器](../assistant/adapters/boss.py) 使用该账号的独立资料和可见页面，[匹配逻辑](../assistant/domains/career/boss.py) 在本机筛选排序。首次成功筛选后每 30 秒检查是否到时，每天最多调度一次。

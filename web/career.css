@@ -801,67 +801,6 @@ select {
   text-align: left;
   white-space: normal;
 }
-.apply-profile,
-.apply-search,
-.apply-card,
-.apply-list,
-.apply-preview {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.apply-profile {
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--soft);
-}
-.apply-search {
-  grid-template-columns: 128px minmax(0, 1fr) auto;
-}
-.apply-card {
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  gap: 9px;
-}
-.apply-card p {
-  margin: 0;
-  white-space: pre-line;
-}
-.apply-card .apply-skills {
-  color: var(--accent);
-  font-size: 14px;
-}
-.apply-card .apply-conditions {
-  font-size: 14px;
-  background: var(--soft);
-  border-radius: 8px;
-  padding: 10px;
-}
-.apply-card .tool-buttons {
-  justify-content: flex-end;
-}
-.apply-card summary {
-  font-size: 14px;
-  cursor: pointer;
-}
-.apply-preview pre,
-.apply-card pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.7;
-}
-@media (max-width: 740px) {
-  .apply-search,
-  .apply-profile {
-    grid-template-columns: 1fr;
-  }
-}
 .profile-picker, .dossier-fields, .dossier-details {
   display: grid;
   min-width: 0;

@@ -191,7 +191,6 @@
               ),
             );
           }
-          card.append(link('核对岗位和投递条件 →', '/career#apply'));
         }
         if (['queued', 'running'].includes(r.state)) edit('pause', '暂停');
         if (r.state === 'paused') edit('resume', '恢复');
