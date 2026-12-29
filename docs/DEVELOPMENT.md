@@ -39,6 +39,7 @@ git diff --cached --stat
 | 场景 | 在项目根目录运行 |
 | --- | --- |
 | 后端、路由、权限、持久化及兼容性 | `.\engine\Scripts\python.exe -B -X utf8 scripts/test_p0.py` |
+| AGENT-02 Hermes 原生接入 | `.\engine\Scripts\python.exe -B -X utf8 -m unittest tests.test_hermes_native tests.test_hermes tests.test_agent tests.test_intelligence tests.test_boss`。使用锁定的上游源码，模拟模型返回、时钟和网站，验证工具范围、子任务隔离、加密读写、后台暂停和恢复 |
 | 聊天与模型界面 | `python -B -X utf8 tests/web_smoke.py` |
 | 求职页面与模拟表单 | `python -B -X utf8 tests/career_smoke.py` |
 | BOSS 专用浏览器会话 | `.\engine\Scripts\python.exe -I -B -X utf8 tests/boss_session_smoke.py`。使用 pywin32、psutil、临时 Edge 资料及本机模拟站点，检查登录恢复、跨窗口复用、服务重连、模拟沟通和连续验证停止。真实官网需另行只读验收 |

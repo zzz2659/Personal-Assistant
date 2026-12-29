@@ -113,12 +113,15 @@ class Agent(unittest.IsolatedAsyncioTestCase):
 
     async def test_interruption_and_retry(self):
         event = asyncio.Event()
+        started = asyncio.Event()
 
         async def hanging(*args):
+            started.set()
             await event.wait()
 
         with patch("assistant.adapters.application_services.discover", hanging):
             await self.action("agent.tasks", op="create", name="refresh", term="后端", confirmed=True)
+            await asyncio.wait_for(started.wait(), 5)
             await self.change(await self.wait_for("running"), "pause")
             await asyncio.sleep(0.05)
         with patch(

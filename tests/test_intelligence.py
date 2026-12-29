@@ -132,7 +132,9 @@ class Intelligence(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
                 return {}
 
-        scheduler = Scheduler(store, Workflow(), 2)
+        from assistant.adapters.hermes.timers import Timers
+
+        scheduler = Scheduler(store, Workflow(), Timers(self.folder), 2)
 
         async def add(term, deps):
             return (

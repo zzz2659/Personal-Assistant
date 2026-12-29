@@ -8,7 +8,8 @@ from assistant.contracts.ports import Failure, integer
 
 
 class Scheduler:
-    def __init__(self, store, workflow, parallelism=2):
+    def __init__(self, store, workflow, timers, parallelism=2):
+        self.timers = timers
         self.limit = integer(parallelism, 1, 4)
         self.store, self.workflow = store, workflow
         self.wake = asyncio.Event()
@@ -136,7 +137,7 @@ class Scheduler:
                 rows = self.store.read()
                 states = {r["id"]: r["state"] for r in rows}
                 refreshing = any(r["id"] in self.current and r["name"] == "refresh" for r in rows)
-                delay = 30
+                eligible = []
                 for row in sorted(rows, key=lambda x: x["due"]):
                     if len(self.current) >= self.limit:
                         break
@@ -152,9 +153,21 @@ class Scheduler:
                         refreshing and row["name"] == "refresh"
                     ):
                         continue
-                    wait = row["due"] - time.time()
-                    if wait > 0:
-                        delay = min(delay, wait)
+                    eligible.append(row)
+                due, delay = await self.timers.ready(eligible)
+                # A pause/cancel or another task's progress may have committed during I/O.
+                if self.wake.is_set():
+                    continue
+                rows = self.store.read()
+                fresh = {r["id"]: r for r in rows}
+                for candidate in eligible:
+                    row = fresh.get(candidate["id"])
+                    if not row or row.get("revision") != candidate.get("revision"):
+                        continue
+                    if len(self.current) >= self.limit:
+                        break
+                    uid = row["id"]
+                    if uid not in due or (refreshing and row["name"] == "refresh"):
                         continue
                     self.update(rows, row, state="running", attempt=row["attempt"] + 1, step="启动中")
                     refreshing = refreshing or row["name"] == "refresh"
@@ -180,6 +193,7 @@ class Scheduler:
             result = await asyncio.wait_for(
                 self.workflow.run(row["name"], row["term"], progress, row.get("order")), 240
             )
+            due = self.timers.next_run(row)
         except Exception as exc:
             if isinstance(exc, Failure) and exc.code == "busy":
                 progress("等待投递窗口关闭", state="queued", due=int(time.time()) + 60)
@@ -188,10 +202,6 @@ class Scheduler:
             else:
                 progress("本次未完成，请检查网络或资料后重试", state="failed")
         else:
-            due = row["due"]
-            if row["repeat"]:
-                while due <= time.time():
-                    due += row["repeat"]
             progress(
                 "上次完成" if row["repeat"] else "",
                 state="queued" if row["repeat"] else "done",

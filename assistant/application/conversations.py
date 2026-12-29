@@ -62,6 +62,11 @@ class Conversations:
         if not task.cancelled():
             task.exception()
 
+    async def respond(self, text, history, model, instruction, role="chat", local=True):
+        if role and hasattr(self.model, "respond"):
+            return await self.model.respond(text, history, model, instruction, role, local)
+        return await self.model.complete(text, history, model, instruction)
+
     async def _turn(self, thread, text, model, key):
         history = self.store.messages(thread, limit=24) if thread else []
         try:
@@ -72,7 +77,9 @@ class Conversations:
                     "\n当前为 GitHub 流程咨询。只能解释上述官方指南，不能运行命令、读取仓库或宣称已操作。"
                     "不要索取凭据。用户可在侧栏的 GitHub 同步面板检查和准备更新，实际上传交给 Codex。"
                 )
-            reply = await self.model.complete(text, history, model, instruction)
+                reply = await self.model.complete(text, history, model, instruction)
+            else:
+                reply = await self.respond(text, history, model, instruction)
             if not isinstance(reply, str) or not reply.strip():
                 raise Failure("unknown")
         except Failure:

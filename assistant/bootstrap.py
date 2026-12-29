@@ -15,7 +15,7 @@ from assistant.application.agent import MainAgent
 from assistant.application.memory import Memory
 from assistant.application.tasks import Scheduler
 from assistant.adapters.github import GitHubSync
-from assistant.adapters.hermes.runtime import HermesModel
+from assistant.adapters.hermes.runtime import HermesModel, configure
 from assistant.adapters.deepseek.provider import DeepSeek
 from assistant.adapters.models import ModelRouter
 from assistant.adapters.compatible.registry import Providers
@@ -23,9 +23,9 @@ from assistant.adapters.storage.sqlite import SQLiteStore
 from assistant.adapters.documents.local import LocalDocuments
 from assistant.application.conversations import Conversations
 from assistant.application.transfer import Transfer
-from assistant.application.registry import Action, Registry, Tools, ToolPolicy
-from assistant.modules.career.module import install as install_career, evidence as career_evidence
-from assistant.modules.research.tools import evidence as research_evidence
+from assistant.application.registry import Action, Registry, ToolPolicy
+from assistant.modules.career.module import install as install_career
+from assistant.modules.evidence import register as register_evidence
 from assistant.api.desktop import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +50,10 @@ def build(
     if not 1 <= parallelism <= 4:
         raise ValueError("invalid parallelism")
     folder.mkdir(parents=True, exist_ok=True)
+    configure(ROOT, folder)
+    from assistant.adapters.hermes.memory import PrivateMemory
+    from assistant.adapters.hermes.timers import Timers
+
     catalog = Catalog(ROOT / "skills")
     docs = documents or LocalDocuments(
         folder,
@@ -103,21 +107,12 @@ def build(
         lambda sid, text: write_report(folder / "career-reports", sid, text),
         policy,
     )
-    scopes = {}
-    for role, handler, label in (
-        ("research", research_evidence, "科研助手 · 识别实验指标"),
-        ("career", career_evidence, "求职助手 · 提取技能词"),
-    ):
-        permission = "internal." + role
-        policy.register(
-            actions, Action(role + ".evidence", permission, handler, ("text",), ("summary",)), label
-        )
-        scopes[role] = Tools(actions, {permission}, policy)
+    scopes = register_evidence(actions, policy)
     entry = ("op", "id", "revision", "confirmed")
-    memory = Memory(Records(folder, "personal-memory"), LocalVectors(ROOT))
+    memory = Memory(PrivateMemory(folder, "personal-memory"), LocalVectors(ROOT))
     team = Team(chat, catalog, redact, scopes)
     agent = MainAgent(memory, team)
-    scheduler = Scheduler(Records(folder, "assistant-tasks"), workflow, parallelism)
+    scheduler = Scheduler(Records(folder, "assistant-tasks"), workflow, Timers(folder), parallelism)
     for name, handler, inputs in (
         ("plan", agent.plan, ("text", "smart")),
         ("classify", agent.classify, ("text", "model", "consent")),

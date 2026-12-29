@@ -1,8 +1,10 @@
 """No live account, browser profile, credentials or external connections."""
 import tempfile
+from datetime import datetime
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from assistant.adapters.hermes.runtime import configure
 from assistant.contracts.ports import Failure
 from assistant.domains.career.boss import DEFAULT, preferences, shortlist
 from assistant.modules.career.boss import Boss, SITE, URL
@@ -33,6 +35,13 @@ class BossTest(unittest.IsolatedAsyncioTestCase):
         self.edge = self.svc.edge = AsyncMock()
         self.edge.inspect.side_effect = lambda a, row, user: (row["recruiter"], row["detail"])
         self.now = "2026-01-01 08:00"
+        configure(Path(__file__).resolve().parents[1], self.root)
+        timer = patch(
+            "cron.jobs._hermes_now",
+            side_effect=lambda: datetime.fromisoformat(self.now).astimezone(),
+        )
+        timer.start()
+        self.addCleanup(timer.stop)
         self.svc.clock = lambda: self.now
         self.edge.read.return_value = ("模拟账号", [card(i) for i in range(55)], False)
         self.state = self.svc.load(self.svc.account())

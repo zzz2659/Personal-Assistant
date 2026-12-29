@@ -23,5 +23,10 @@ class ModelRouter:
             return await self.gpt.complete(text, history, model, instruction)
         raise Failure("unsupported")
 
+    async def respond(self, text, history, model, instruction, role, local):
+        if model in self.gpt.available() and hasattr(self.gpt, "respond"):
+            return await self.gpt.respond(text, history, model, instruction, role, local)
+        return await self.complete(text, history, model, instruction)
+
     def close(self):
         self.gpt.close()

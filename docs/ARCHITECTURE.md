@@ -38,6 +38,19 @@ Edge 电脑网页   web/
 | [科研工具](../assistant/modules/research/tools.py) | 仅对本次材料提取研究线索。求职与科研的内部工具分别授权 |
 | [端口](../assistant/contracts/ports.py) · [模型路由](../assistant/adapters/models.py) | GPT 经 Hermes 和本机 Codex 授权，其他模型按服务商选择。错误向调用方返回，不静默切换 |
 
+## Hermes 运行边界
+
+AGENT-02 复用本机锁定的 Hermes 源码。升级前先运行[隔离集成测试](../tests/test_hermes_native.py)，重点核对工具集、子任务接口、MemoryStore 读写扩展点及 Cron 到期语义。
+
+| 能力 | Hermes 执行 | 项目保留 |
+| --- | --- | --- |
+| GPT 对话 | [运行时](../assistant/adapters/hermes/runtime.py)创建独立工作进程配置，AIAgent 在一次对话内按需调用工具，最多 6 轮 | 模型选择、消息保存和并发限制。分类、结构化生成、GitHub 流程咨询继续使用无工具入口 |
+| 工具和子任务 | [原生工具注册](../assistant/adapters/hermes/native.py)复用[领域工具](../assistant/modules/evidence.py)。SubagentLifecycleService 负责启动、等待与取消。每轮每域最多委派一次，深度 1，子任务最多 4 轮 | 只暴露技能词、研究指标和分域委派。子助手只收到本轮材料及指令，沿用父模型。工具调用时重查本机授权。显式专业助手入口保留脱敏预览与一次性票据 |
+| 长期记忆 | [MemoryStore 适配](../assistant/adapters/hermes/memory.py)复用原生增改删、内容检查、同类新增去重和锁 | 继续在原 DPAPI 文件读写，按记录编号与修订号编辑，保留分类和向量检索。关闭模型自动读写及回合后回顾，避免默认加载私人笔记 |
+| 后台调度 | [Cron 适配](../assistant/adapters/hermes/timers.py)分开使用通用任务和 BOSS 的定时目录。get_due_jobs 按时间认领本次执行，compute_next_run 推进通用每日任务 | 定时目录仅投影任务编号、时间及调度元数据。任务内容和结果仍加密。应用检查依赖、并发、暂停和版本，运行已确认的工作流。重启依据加密队列重建定时索引，错过多个周期仅补一次 |
+
+DeepSeek、兼容服务商与实时面试沿用各自的传输接口。模型无终端、浏览器操作、上传、投递或消息发送权限。BOSS 定时任务仅能筛选。
+
 ## 关键路径
 
 **PROFILE-01** [档案规则](../assistant/domains/career/dossier.py)定义栏目、记录标识和导入合并逻辑。[档案存储](../assistant/adapters/storage/career_profile.py)首次读取旧资料后另存加密档案，保留原文件。旧附件沿用原文件，新附件与选中字段一次写入。导入预览在内存保留十分钟，提交校验档案修订号与勾选范围。投递打开期间禁止更改档案，面试记录保留当次文本快照。BOSS 默认在本机按档案摘要匹配，手动设置的要点优先。

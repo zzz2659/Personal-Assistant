@@ -37,12 +37,12 @@ class Team:
         self.agents = {x.domain: x for x in (CareerAgent(), ResearchAgent())}
         self.pending = {}
 
-    async def infer(self, text, model, instruction):
+    async def infer(self, text, model, instruction, role=None, local=False):
         if not isinstance(model, str) or model not in self.chat.model.available():
             raise Failure("unsupported")
         if self.chat.stopping or len(self.chat.running) >= self.chat.parallelism:
             raise Failure("busy")
-        task = asyncio.create_task(self.chat.model.complete(text, [], model, instruction))
+        task = asyncio.create_task(self.chat.respond(text, [], model, instruction, role, local))
         self.chat.track(task)
         try:
             out = await asyncio.wait_for(asyncio.shield(task), 120)
@@ -84,4 +84,5 @@ class Team:
         ticket = self.pending.pop(string(b.get("ticket"), 64), None)
         if not ticket or ticket[1] != binding:
             raise Failure("expired")
-        return dict(result=dict(domain=role, text=await self.infer(text, model, instruction)))
+        reply = await self.infer(text, model, instruction, role, b.get("local") is True)
+        return dict(result=dict(domain=role, text=reply))

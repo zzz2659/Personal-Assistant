@@ -6,6 +6,7 @@ from time import monotonic
 from uuid import uuid4
 
 from assistant.adapters.boss import BossEdge
+from assistant.adapters.hermes.timers import Timers
 from assistant.adapters.storage.career_tools import Accounts, Board, Records
 from assistant.contracts.ports import Failure, string
 from assistant.domains.career.boss import (
@@ -34,6 +35,7 @@ SKIP_REASONS = {
 
 class Boss:
     def __init__(self, folder):
+        self.timers = Timers(folder, "boss-timers")
         self.library = None
         self.accounts, self.board = Accounts(folder), Board(folder)
         self.store = Records(folder, "career-boss")
@@ -197,16 +199,13 @@ class Boss:
             if not a:
                 return
             state = self.load(a)
-            day, now = self.clock().split()
+            day = self.clock()[:10]
             prefs = state["settings"]
-            if (
-                prefs["enabled"]
-                and state["user"]
-                and state["last"]
-                and state["attempt"] != day
-                and now >= prefs["at"]
-            ):
-                await self.scan(a, state)
+            if prefs["enabled"] and state["user"] and state["last"] and state["attempt"] != day:
+                when = datetime.fromisoformat(day + " " + prefs["at"]).timestamp()
+                due, _ = await self.timers.ready([dict(id="daily", due=when)])
+                if "daily" in due and self.clock()[:10] == day:
+                    await self.scan(a, state)
 
     async def loop(self):
         while True:
